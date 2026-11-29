@@ -823,11 +823,13 @@ $$
 \|v_B\|\le0.15\ \mathrm{m/s},\quad
 \|\omega_B\|\le0.20\ \mathrm{rad/s},\quad
 \left|z_B-\tfrac12(z_L^g+z_R^g)-z_{\mathrm{nom}}\right|\le0.02\ \mathrm{m},\quad
-|z_L^g-z_R^g|\le0.01\ \mathrm{m},
+|z_L^g-z_R^g|\le\Delta_{\max},
 $$
 
-in `STANCE` and `base_twist` mode, where $z_i^g$ is the ground under wheel $i$ (the swing planner's support height)
-and $z_{\mathrm{nom}}=0.36\ \mathrm{m}$. A rejected request is consumed; it has to be released and sent again.
+in `STANCE` and `base_twist` mode, where $z_i^g$ is the ground under wheel $i$ (the swing planner's support height,
+from the estimator's per-tire ground), $z_{\mathrm{nom}}=0.36\ \mathrm{m}$ and $\Delta_{\max}$ is
+`maxGroundHeightDifference` (0.12 m on Pineapple; 0.01 m, level supports, for a robot without leg sides).
+A rejected request is consumed; it has to be released and sent again.
 The maneuver starts at $t_0=t_r+0.1\ \mathrm{s}$, anchored at the accepted state's horizontal position, height and yaw
 $(x_a,y_a,z_a,\psi_a)$.
 
@@ -908,6 +910,26 @@ base apex when $\varphi>v_{\mathrm{to}}/(gT_f)$. In tuck mode $q_j^d=P(h_d)$; fo
 clearance below the CoM-corrected base below. The controller refuses a configuration whose flight leg height
 $z_d-c$ (sampled every 5 ms), touchdown or landing height leaves the posture table.
 
+**Uneven ground.** $h_d$ is the leg height above the tires' mean ground. With the tires on different ground, each leg
+takes the posture row of its own length, so both tires leave and meet their own ground at the same time:
+
+$$
+q_{j,s}^d=P\!\left(h_d-\delta_s\right)_{j\in s},\qquad
+\delta_s=z_s^g-\tfrac12(z_L^g+z_R^g),\quad s\in\{L,R\},
+$$
+
+with $\delta_s$ frozen at the request (the jump is vertical, so the tires land where they took off) and the same
+offsets in $\dot q_j^d$ and in the CoM offsets $d(\cdot)$. A row of leg height $h$ puts its tire $h$ below the base
+with the trunk level ($\theta^d=\phi^d=0$). With the base at $\bar z^g+h_d$, $\bar z^g=\tfrac12(z_L^g+z_R^g)$, tire
+$s$ is therefore at $\bar z^g+h_d-(h_d-\delta_s)=z_s^g$ in support, and in flight, where $h_d$ is the corrected base
+height less $c$, at $z_s^g+c$ (up to the one fixed-point pass): both tires have the same clearance above their own
+ground and touch it at the same time. A request is
+also rejected when a leg's row would leave the table: $\min_\tau h_d-\max_s|\delta_s|<h_{\min}$ or
+$\max_\tau h_d+\max_s|\delta_s|>h_{\max}$ (sampled every 5 ms). With the shipped heights $h_d$ spans 0.20-0.38 m in
+the table's 0.14-0.46 m, which bounds $|z_L^g-z_R^g|$ at 0.12 m. On level ground $\delta_s\approx0$ and the reference
+is the symmetric one. The MPC still takes each tire's ground as level: a ramp's slope under a tire is not modelled
+(see the validation boundary).
+
 **Flight CoM correction.** In flight only the whole-body CoM is ballistic; retracting the legs moves it relative to the
 base. The base targets are corrected so that the CoM, not the base, follows the parabola:
 
@@ -982,6 +1004,7 @@ Outside the window every weight is the ordinary one.
 | `landingHeight` $z_l$ | 0.26 m | `tuckHeight` $z_{\mathrm{tuck}}$ | 0.25 m (tuck mode only) |
 | `costs.jump.baseVelocityZ` | 50 | `costs.jump.torqueBarrierScale` | 200 |
 | `costs.jump.jointPositions` | [50, 300, 300, 0] per leg | `costs.jump.velocityBarrierScale` | 3 |
+| `maxGroundHeightDifference` $\Delta_{\max}$ | 0.12 m (default 0.01) | | |
 
 The crouch, takeoff and tuck heights must lie inside the posture table (the controller refuses the configuration
 otherwise). Changing these values does not regenerate any CppAD library: no generated constraint expression changes.
@@ -1000,6 +1023,17 @@ at 171-760 SSE at the phase switches. The tuck mode, the previous selection (`ap
 `tuckHeight` 0.25, torque factor 500), cleared 0.289-0.313 m by raising the base 0.368-0.400 m, at 4.4-4.7 times
 the speed limits, 887-989 W, 642-1096 N per wheel and $1.3\cdot10^4$-$6.3\cdot10^4$ SSE. The reference is
 hand-designed, not an offline trajectory optimization; the jump is a simulation result, not a hardware-ready motion.
+
+**Uneven ground** (2026-11-29, four jumps each, from rest after driving onto the terrain; `pineapple_suite.py`
+`jump_split`, `jump_ramp`). With the left tire on a 5.7-degree ramp 0.094-0.102 m above the right one (the estimate
+put $|\delta_L-\delta_R|$ at 0.094-0.102 m), both tires leave together and land within 0.02-0.06 s of each other,
+with 0.242-0.263 m clearance above their own ground, a 0.103-0.114 m base rise, 2.8-3.0 times the speed limits and
+balance 4/4. But each jump yaws the robot by +0.06 to +0.16 rad, and one planned the right hip at 1.19 times its
+limit. With both tires 0.15-0.17 m up a 12-degree slope, the robot lands and recovers 4/4 but slides 0.27-0.43 m
+downhill, with only 0.204-0.226 m clearance. Both shortfalls have one cause: the contact model takes each tire's
+ground as level, so the slope's share of the contact force (about $\sin 12^\circ\approx0.2$ of it) is not planned
+against. For the same reason the MPC creeps down a slope at zero command (7.5 cm/s on 12 degrees); the test harness
+holds the stop point like an operator.
 
 | Part | Code |
 | --- | --- |

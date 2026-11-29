@@ -172,6 +172,7 @@ Its crouch, thrust, CoM-consistent flight, leg retraction and landing are handle
 Only `ocs2.costs.jump` changes weights during that maneuver; ordinary Q/Qf, actuator bounds, locomotion and the stand-up/sit-down exports remain unchanged.
 Repeated flat simulations cleared 0.286--0.291 m with both tires while the base rose only 0.123--0.127 m: the tires peak after the base, and the landing compresses below the standing height.
 Joint speeds still exceed the configured URDF bounds about 2.4 times; read the jump document's limitations before testing.
+It also jumps with one tire up to 0.12 m higher than the other (each leg takes its own posture row) and on a 12-degree ramp, but the MPC has no slope model: on a ramp it slides downhill, and with one tire on a ramp it turns ([uneven ground](pineapple_jump.md#uneven-ground-and-ramps)).
 
 Upkie's method ([Upkie contact-aware stand-up](upkie_stand_up_optimization.md)) with Pineapple's supports, in [`config/pineapple_manipulator/stand_up_to/`](../config/pineapple_manipulator/stand_up_to):
 

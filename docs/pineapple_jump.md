@@ -95,6 +95,7 @@ The controller refuses settings whose flight leg height $z_d-c$, landing or touc
 | `crouchDuration`, `thrustDuration` | | 0.50 s, 0.15 s |
 | `landingDuration`, `recoveryDuration` | | 0.30 s, 0.60 s |
 | `tuckHeight` | tuck-mode leg height only | unused |
+| `maxGroundHeightDifference` | largest tire ground height difference a jump starts from; each leg then takes its own posture row ([uneven ground](#uneven-ground-and-ramps)) | 0.12 m (default 0.01) |
 
 These are soft state references, not additional hard height equalities.
 The original WB-ID inverse-dynamics equations, zero flight wrenches, motor penalties and simulator actuator limits remain in force.
@@ -200,15 +201,61 @@ To return to it, set `footClearance` to 0 and restore those values.
 | Part | Code |
 | --- | --- |
 | Quintic/ballistic phase reference, tire clearance profile | [JumpReference.h](../include/legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h) |
-| One-shot request, guards, contact schedule and CoM-corrected targets | [ProceduralMpcMotionManager.cpp](../src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp) |
+| One-shot request, guards, per-leg ground offsets, contact schedule and CoM-corrected targets | [ProceduralMpcMotionManager.cpp](../src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp) |
 | Pinocchio CoM offset/rate and jump windows | [SwitchedModelReferenceManager.cpp](../src/mpc/common/reference_manager/SwitchedModelReferenceManager.cpp) |
 | Jump-only tracking | [BaseMotionTrackingCost.cpp](../src/mpc/common/cost/BaseMotionTrackingCost.cpp), [JointTrackingCost.cpp](../src/mpc/common/cost/JointTrackingCost.cpp) |
 | All-joint jump posture term | [WbIdMpcInterface.cpp](../src/mpc/wb_id/WbIdMpcInterface.cpp) |
 | Existing barrier scaled consistently | [TimeScaledPenalty.h](../include/legged_robot_mpc_controller/mpc/common/cost/TimeScaledPenalty.h) |
 | Free vertical wheel motion only during dedicated flight | [WbIdWheelContactConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp) |
 | Reference unit tests | [jump_reference_test.cpp](../tests/jump_reference_test.cpp) |
+| Terrain cases, operator hold | [pineapple_suite.py](../tests/tuning/pineapple_suite.py) (`jump_split`, `jump_ramp`), [wb_id_walk_test.py](../tests/wb_id_walk_test.py) (fifth element 2) |
 
 No auto-generated constraint expression changes, so changing jump reference/weight parameters does not require regenerating CppAD libraries.
+
+## Uneven Ground and Ramps
+
+Two suite cases drive along the spawn line onto a terrain at 0.3 m/s, stop on it and request two jumps 5 s apart (2026-11-29):
+
+- `jump_split`: a ramp under the left tire only (5.7 degrees, [jump_split_params.yaml](../config/terrains/pineapple/jump_split_params.yaml)), stopped with the left tire about 0.10 m above the right one, which stays on the floor.
+- `jump_ramp`: both tires half way up a 12-degree slope ([jump_ramp_params.yaml](../config/terrains/pineapple/jump_ramp_params.yaml)), about 0.15--0.17 m above the floor.
+
+The guard used to refuse any jump whose tire grounds were more than 0.01 m apart.
+Now each leg takes the posture-table row of its own length: the leg height above the tires' mean ground, less its own tire's ground offset, frozen at the request.
+Both tires therefore leave and meet their own ground together while the trunk stays level ([formulation](wheeled_biped_whole_body_inverse_dynamics_mpc.md#76-one-shot-jump-pineapple), "Uneven ground").
+`reference.jump.maxGroundHeightDifference` bounds the request: 0.12 m on Pineapple, the posture table's limit for the shipped heights (the 0.20 m crouch and flight tuck of the higher leg reach the table's 0.14 m end).
+On level ground the offsets are about 1e-6 m, and the reference is the symmetric one.
+
+On a slope the MPC creeps downhill at zero command, about 7.5 cm/s on 12 degrees.
+It takes the ground under each tire as level: there is no slope model and no integral action.
+The cases therefore hold the stop point as an operator would: a `wb_id_walk_test.py` command entry with a fifth element 2 adds a forward speed from the distance along the line.
+The controller itself is unchanged for that.
+
+Four jumps per terrain (two runs each), ground truth for scoring only, against the five flat `jump_place` runs of the same build:
+
+| | flat | one tire on a ramp, 0.094--0.102 m higher | both tires on the 12-degree ramp |
+| --- | --- | --- | --- |
+| Tire clearance, each above its own ground | 0.282--0.295 m | 0.242--0.263 m | 0.204--0.226 m |
+| Base rise | 0.121--0.131 m | 0.103--0.114 m | 0.061--0.077 m |
+| Tire apex after the base apex | 0.05--0.06 s | 0.05--0.06 s | 0.07--0.08 s |
+| Landing dip below the standing height | 0.149--0.168 m | 0.164--0.181 m | 0.202--0.225 m |
+| Largest horizontal base excursion | 0.09--0.16 m | 0.10--0.11 m | 0.27--0.43 m, downhill |
+| Yaw change over the jump | at most 0.014 rad | +0.06 to +0.16 rad | at most 0.016 rad |
+| Liftoff / touchdown spread between the tires | 0.00 / 0.00--0.01 s | 0.00--0.01 / 0.02--0.06 s (the floor tire later) | 0.00--0.01 / 0.00--0.01 s |
+| Largest tilt | 0.112--0.147 rad | 0.131--0.190 rad | 0.143--0.223 rad |
+| Planned torque peak / limit | 0.82--1.01 | 0.86--1.19 | 0.92--1.00 |
+| Joint speed / URDF limit | 2.49--2.57 | 2.80--3.03 | 2.67--2.91 |
+| Balance through recovery | 5/5 | 4/4 | 4/4 |
+
+With one tire raised the jump works, but at a cost:
+- The higher leg works lower in the posture table, where the joint angles change faster per unit of leg height. Joint speed rises to about 3 times the limits, and the clearance drops by 0.03--0.04 m.
+- One of the four jumps planned the right hip at 1.19 and the left calf at 1.11 times their limits (applied 0.60 and 0.79). The torque barrier is soft.
+- Each jump turns the robot to the left: the ramp pushes back the raised tire only, and its slope is not modelled.
+
+On the 12-degree ramp the robot lands and recovers every time, but slides 0.27--0.43 m downhill, clears only 0.20--0.23 m and dips deeper.
+The thrust's and the landing's contact force tilts with the slope; about a fifth of it pushes downhill, and nothing in the plan brakes the wheels against it.
+The applied wheel torque reaches its limit at touchdown in 6 of the 8 terrain jumps (1 of the 5 flat ones).
+No terrain jump meets the flat-ground `clearance_ge_0.28` check; all others pass except that torque check in the one split jump.
+Videos: `CASE=jump_split tests/pineapple_jump_video.sh record pineapple_jump_split`, then `render` (`--no-text` for the clean one); likewise `jump_ramp`.
 
 ## Run
 
@@ -223,7 +270,7 @@ ros2 launch legged_robot_mpc_controller robot.launch.py \
 Use Square with L2 released to stand up, then enable L2 with centered sticks and press Triangle.
 Keep sticks centered, let it land and settle, then release Triangle before requesting another jump.
 Square can sit down after recovery; do not request sit-down or a target-mode change while airborne.
-The initial guard rejects moving, tilted, nonnominal-height, unequal-support or non-`base_twist` requests.
+The initial guard rejects moving, tilted, nonnominal-height or non-`base_twist` requests, and tire grounds more than `maxGroundHeightDifference` (0.12 m) apart.
 A rejected press is consumed; release and press again once ready.
 
 For a separate terminal request, followed by rearming:
@@ -242,6 +289,10 @@ python3 "$S/tests/tuning/pineapple_suite.py" \
   --robot-name pineapple --jobs 1 --repeat 3 --domain 202 \
   --out /tmp/pineapple_jump --tag check --cases jump_place \
   --record-joints --record-tracking
+python3 "$S/tests/tuning/pineapple_suite.py" \
+  --robot-name pineapple --jobs 1 --domain 202 \
+  --out /tmp/pineapple_jump --tag terrain --cases jump_split jump_ramp \
+  --record-joints --record-tracking
 ROS_DOMAIN_ID=204 python3 "$S/tests/pineapple_jump_cycle_test.py" \
   --prefix /tmp/pineapple_jump_buttons --cycles 3
 ```
@@ -256,4 +307,5 @@ The cycle test checks the button logic, balance and a base rise of at least 0.8 
 - A trajectory optimization of the whole jump (thrust, flight, landing) with the joint-speed limits, offline like the stand-up, to replace the hand-designed reference.
 - A jump-window joint-velocity constraint, scoped like `costs.jump` so ordinary locomotion is unaffected.
 - Less flight pitch, for example a symmetric leg swing or a jump-window trunk-pitch weight.
-- Perturbation, terrain and moving-start tests; the guard currently accepts only a rest start on level ground.
+- A slope model: each tire's ground normal in the contact model (friction cone, rolling constraint, contact point), estimated from the tire heights along the path, or an external-force estimate fed to the MPC. It would remove the downhill slide, the turn with one tire on a ramp, and the creep at zero command.
+- Perturbation and moving-start tests; the guard accepts only a rest start.
