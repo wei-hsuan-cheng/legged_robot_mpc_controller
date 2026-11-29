@@ -36,6 +36,10 @@ struct JumpReference {
     // Foot-clearance mode: base height when the tires meet the ground [m] (the legs reach down first); 0: takeoffHeight.
     // Above takeoffHeight the flight ends earlier and slower, leaving the landing more travel to brake.
     double touchdownHeight = 0.0;
+    // Largest difference between the two tires' ground heights a jump starts from [m]. Each leg then takes the
+    // posture-table row of its own length, the base height above its tire's ground, so both tires leave and meet
+    // their own ground together (ProceduralMpcMotionManager).
+    double maxGroundHeightDifference = 0.01;
   };
   struct Sample { double height, velocity, acceleration, legHeight, clearance = 0.0; };
   Settings settings;

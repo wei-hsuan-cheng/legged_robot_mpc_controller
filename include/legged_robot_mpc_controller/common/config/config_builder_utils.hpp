@@ -125,6 +125,7 @@ ocs2::humanoid::ReferenceConfig buildReferenceConfig(const Params& params)
   config.jump.footPeakPhase = r.jump.footPeakPhase;
   config.jump.landingHeight = r.jump.landingHeight;
   config.jump.touchdownHeight = r.jump.touchdownHeight;
+  config.jump.maxGroundHeightDifference = r.jump.maxGroundHeightDifference;
   config.targetDisplacementVelocity = r.targetDisplacementVelocity;
   config.targetRotationVelocity = r.targetRotationVelocity;
   config.maxDisplacementVelocityX = r.maxDisplacementVelocityX;

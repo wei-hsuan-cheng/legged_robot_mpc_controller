@@ -195,6 +195,7 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
   std::unique_ptr<JumpReference> jump_;
   scalar_t jumpStartTime_{0.0};
   vector_t jumpAnchor_;
+  scalar_t jumpGroundOffset_[2]{0.0, 0.0};  // left, right tire ground above their mean at the request [m]
   bool runJump(const std::string& request, scalar_t initTime, scalar_t finalTime, const vector_t& initState);
 
   // Stair climbing: semantic config is shared with the ROS thread; the compiled

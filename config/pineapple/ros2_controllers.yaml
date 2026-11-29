@@ -325,6 +325,9 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           footPeakPhase: 0.6
           touchdownHeight: 0.38
           landingHeight: 0.26
+          # One tire up to 0.12 m higher than the other (each leg takes its own posture row); more would take the
+          # crouch (0.20 m) or the flight tuck below the posture table on the high side.
+          maxGroundHeightDifference: 0.12
         targetDisplacementVelocity: 0.5
         targetRotationVelocity: 0.5
         # GUI/topic normalization maxima. The tires cannot roll sideways: a vy command selects the stepping gait

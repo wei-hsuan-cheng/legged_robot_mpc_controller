@@ -362,6 +362,19 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
     const double a = (h - heights[i-1]) / (heights[i] - heights[i-1]);
     return (1-a)*rows[i-1] + a*rows[i];
   };
+  // Each leg takes the row of its own length: the leg height h above the tires' mean ground, less its tire's ground
+  // offset (jumpGroundOffset_, zero on level ground), so on uneven ground both tires leave and meet their own ground.
+  const auto legPosture = [this, &posture](double h) -> vector_t {
+    vector_t q = posture(h);
+    if (jumpGroundOffset_[0] == 0.0 && jumpGroundOffset_[1] == 0.0) { return q; }
+    const vector_t left = posture(h - jumpGroundOffset_[0]);
+    const vector_t right = posture(h - jumpGroundOffset_[1]);
+    for (Eigen::Index j = 0; j < q.size(); ++j) {
+      const int side = referenceConfig_.legSides[static_cast<size_t>(j)];
+      q(j) = side > 0 ? left(j) : (side < 0 ? right(j) : q(j));
+    }
+    return q;
+  };
   if (jump_ && initTime >= jumpStartTime_ + jump_->duration()) {
     jump_.reset();
     switchedModelReferenceManagerPtr_->setJumpFlightWindow(INFINITY, INFINITY);
@@ -375,28 +388,52 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
     const double leftGround = swing.getZpositionConstraint(0, initTime);
     const double rightGround = swing.getZpositionConstraint(1, initTime);
     const double supportHeight = 0.5*(leftGround + rightGround);
+    // Uneven ground needs a posture row per leg (legSides); without them, level supports only.
+    const bool perLeg = referenceConfig_.legSides.size() == static_cast<size_t>(robot.getJointDim());
+    const double maxGroundDifference = perLeg ? referenceConfig_.jump.maxGroundHeightDifference : 0.01;
+    std::unique_ptr<JumpReference> jump;
     if (std::abs(pose(4)) > 0.12 || std::abs(pose(5)) > 0.12 ||
         velocity.head<3>().norm() > 0.15 || velocity.tail<3>().norm() > 0.20 ||
         std::abs(pose(2) - supportHeight - referenceConfig_.defaultBaseHeight) > 0.02 ||
-        std::abs(leftGround - rightGround) > 0.01 ||
+        std::abs(leftGround - rightGround) > maxGroundDifference ||
         gaitSchedulePtr_->getCurrentModeSchedule().modeAtTime(initTime) != STANCE ||
         getTargetMode() != TargetMode::BaseTwist) {
-      std::cout << "[Jump] Rejected: stop upright at nominal height on level supports in base_twist." << std::endl;
+      std::cout << "[Jump] Rejected: stop upright at nominal height in base_twist, tire grounds within "
+                << maxGroundDifference << " m (now " << std::abs(leftGround - rightGround) << " m)." << std::endl;
     } else {
+      jumpGroundOffset_[0] = perLeg ? leftGround - supportHeight : 0.0;
+      jumpGroundOffset_[1] = perLeg ? rightGround - supportHeight : 0.0;
       auto settings = referenceConfig_.jump;
       vector_t postureState = initState;
-      robot.setJointAngles(postureState, posture(settings.takeoffHeight));
+      robot.setJointAngles(postureState, legPosture(settings.takeoffHeight));
       const double takeoffOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
       // The posture at the base apex: the tuck, or in foot-clearance mode the leg height at mid-flight.
       const double apexLeg = settings.footClearance > 0.0
           ? referenceConfig_.defaultBaseHeight + settings.apexRise - settings.footClearance * JumpReference(settings,
                 referenceConfig_.defaultBaseHeight).footProfile(0.5)
           : settings.tuckHeight;
-      robot.setJointAngles(postureState, posture(apexLeg));
+      robot.setJointAngles(postureState, legPosture(apexLeg));
       const double tuckOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
       // apexRise remains a desired BASE rise even though the flight is planned for the whole-body CoM.
       settings.apexRise += tuckOffset - takeoffOffset;
-      jump_ = std::make_unique<JumpReference>(settings, referenceConfig_.defaultBaseHeight);
+      jump = std::make_unique<JumpReference>(settings, referenceConfig_.defaultBaseHeight);
+      // Each leg's row must stay inside the posture table: posture() would clamp it and that tire miss its ground.
+      const double offset = std::max(std::abs(jumpGroundOffset_[0]), std::abs(jumpGroundOffset_[1]));
+      double lowest = INFINITY, highest = -INFINITY;
+      for (double t = 0.0; t <= jump->duration(); t += 0.005) {
+        lowest = std::min(lowest, jump->sample(t).legHeight);
+        highest = std::max(highest, jump->sample(t).legHeight);
+      }
+      if (lowest - offset < referenceConfig_.postureHeights.front() - 1e-9 ||
+          highest + offset > referenceConfig_.postureHeights.back() + 1e-9) {
+        std::cout << "[Jump] Rejected: with the tire grounds " << 2*offset << " m apart, a leg's posture leaves the "
+                  << "posture table (leg heights " << lowest << " to " << highest << " m)." << std::endl;
+        jump.reset();
+        jumpGroundOffset_[0] = jumpGroundOffset_[1] = 0.0;
+      }
+    }
+    if (jump) {
+      jump_ = std::move(jump);
       jumpAnchor_ = initState;
       jumpStartTime_ = initTime + 0.10;
       const double takeoff = jumpStartTime_ + jump_->takeoffTime();
@@ -411,14 +448,15 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
       currentGaitCommand_ = lastGaitCommand_ = restGait_;
       requestedGaitActive_ = false;
       std::cout << "[Jump] start=" << jumpStartTime_ << " takeoff=" << takeoff << " touchdown=" << touchdown
-                << " end=" << end << " nominal takeoff vz=" << jump_->takeoffVelocity << std::endl;
+                << " end=" << end << " nominal takeoff vz=" << jump_->takeoffVelocity << " ground offsets L/R="
+                << jumpGroundOffset_[0] << "/" << jumpGroundOffset_[1] << std::endl;
     }
   }
   if (!jump_) { return false; }
 
   TargetTrajectories targets;
   vector_t takeoffState = jumpAnchor_;
-  robot.setJointAngles(takeoffState, posture(jump_->settings.takeoffHeight));
+  robot.setJointAngles(takeoffState, legPosture(jump_->settings.takeoffHeight));
   const double takeoffComOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(takeoffState)(0);
   // Absolute, repeatable timing. Sampling never reanchors the jump at the current height mid-flight.
   for (double t = initTime; t <= finalTime + 0.01; t += 0.01) {
@@ -432,18 +470,18 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
     robot.setBasePose(state, pose);
     state.segment<6>(robot.getBaseComVelocityStartindex()).setZero();
     state(robot.getBaseComVelocityStartindex() + 2) = s.velocity;
-    robot.setJointAngles(state, posture(s.legHeight));
+    robot.setJointAngles(state, legPosture(s.legHeight));
     const double eps = 1e-4;
     vector_t input = vector_t::Zero(robot.getInputDim());
-    robot.setJointVelocities(state, input, (posture(jump_->sample(phase+eps).legHeight) -
-                                          posture(jump_->sample(phase-eps).legHeight)) / (2*eps));
+    robot.setJointVelocities(state, input, (legPosture(jump_->sample(phase+eps).legHeight) -
+                                          legPosture(jump_->sample(phase-eps).legHeight)) / (2*eps));
     if (phase >= jump_->takeoffTime() && phase < jump_->touchdownTime()) {
       // Only the whole-body CoM is ballistic. Tucking changes its offset from the base.
       // Correct both base height and velocity, so posture tracking does not fight conservation of momentum.
       auto offset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(state);
       if (jump_->settings.footClearance > 0.0) {
         // Foot-clearance mode: the tires keep their clearance below the corrected base (one fixed-point pass).
-        robot.setJointAngles(state, posture(s.height + takeoffComOffset - offset(0) - s.clearance));
+        robot.setJointAngles(state, legPosture(s.height + takeoffComOffset - offset(0) - s.clearance));
         offset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(state);
       }
       pose(2) += takeoffComOffset - offset(0);
