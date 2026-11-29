@@ -64,6 +64,9 @@ def main():
             probe.pump(4)
             probe.joy_pressure = 1.0
             probe.pump(.3)
+            # A foot-clearance jump keeps the base low (apexRise); analyze_pineapple_jump.py scores its tire clearance.
+            jump = params["ocs2"]["reference"]["jump"]
+            min_rise = 0.8 * jump["apexRise"] if jump.get("footClearance", 0.0) > 0.0 else 0.30
             for cycle in range(args.cycles):
                 start = len(probe.samples)
                 z0 = probe.gt.pose.pose.position.z
@@ -73,7 +76,7 @@ def main():
                 samples = probe.samples[start:]
                 rise = max(s["position"][2] for s in samples) - z0
                 tilt = max(s["tilt"] for s in samples)
-                assert rise >= .30, f"Jump {cycle+1}: base rise {rise:.3f} m < 0.30 m"
+                assert rise >= min_rise, f"Jump {cycle+1}: base rise {rise:.3f} m < {min_rise:.2f} m"
                 assert tilt < .3, f"Jump {cycle+1}: excessive tilt {tilt:.3f} rad"
                 result["jumps"].append(dict(base_rise_m=rise, max_tilt_rad=tilt))
                 probe.joy_jump = False

@@ -431,6 +431,18 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         thrustDuration: {type: double, default_value: 0.20, description: "Leg extension time before flight [s]", validation: {gt: [0.0]}}
         landingDuration: {type: double, default_value: 0.30, description: "Landing compression time [s]", validation: {gt: [0.0]}}
         recoveryDuration: {type: double, default_value: 0.60, description: "Return to starting height [s]", validation: {gt: [0.0]}}
+        footClearance: {type: double, default_value: 0.0, description: "Peak tire-bottom clearance in flight [m]: the
+            tires follow their own profile and the legs retract to (base height - clearance), so the base rise
+            (apexRise) and the foot clearance are set separately; 0 keeps the tuck toward tuckHeight", validation: {
+            gt_eq: [0.0]}}
+        footPeakPhase: {type: double, default_value: 0.6, description: "Fraction of the flight at which the tires peak
+            (footClearance > 0); they peak after the base apex above takeoff speed / (g flight duration), 0.5 when
+            touchdownHeight = takeoffHeight", validation: {bounds<>: [0.05, 0.95]}}
+        landingHeight: {type: double, default_value: 0.0, description: "Base height the landing compresses to after
+            touchdown, below the standing height to absorb the impact [m]; 0: crouchHeight", validation: {gt_eq: [0.0]}}
+        touchdownHeight: {type: double, default_value: 0.0, description: "Base height when the tires meet the ground
+            (footClearance > 0) [m]: the legs reach down before touchdown, so above takeoffHeight the flight ends
+            earlier and slower and the landing has more travel to brake; 0: takeoffHeight", validation: {gt_eq: [0.0]}}
       groundHeight:
         useEstimate: {type: bool, default_value: false, description: "Ground per contact from the estimate instead of
             fixed z=0: each stance contact's FK height (a wheel's tire bottom) is its ground, held through its swing,

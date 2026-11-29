@@ -196,12 +196,15 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           policyTimeOffset: 0.000
 
       costs:
-        # Original Q/Qf and barriers remain unchanged outside the one-shot jump.
+        # Original Q/Qf and barriers remain unchanged outside the one-shot jump. During it the joint weights below
+        # are added to Q's (a jump-only joint-tracking term; the legs follow the foot-clearance tuck), and the
+        # torque and velocity barriers are multiplied. Tuned with tests/tuning/analyze_pineapple_jump.py
+        # (docs/pineapple_jump.md, foot-clearance jump).
         jump:
           activate: true
           baseVelocityZ: 50.0
-          jointPositions: [50.0, 30.0, 10.0, 0.0, 50.0, 30.0, 10.0, 0.0]
-          torqueBarrierScale: 500.0
+          jointPositions: [50.0, 300.0, 300.0, 0.0, 50.0, 300.0, 300.0, 0.0]
+          torqueBarrierScale: 200.0
           velocityBarrierScale: 3.0
         qScaling: 1.0
         rScaling: 0.001
@@ -303,19 +306,25 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           activate: false
 
       reference:
-        # One-shot Triangle/topic request: crouch, push off, ballistic flight, land, recover.
-        # apexRise is base rise, not swingHeight or guaranteed wheel clearance. Flat ground, from rest first.
-        # Simulation checkpoint: jump speeds exceed the soft URDF limits; not a validated hardware motion.
+        # One-shot Triangle/topic request: crouch, push off from a bent leg, flight, land, recover. Foot-clearance
+        # mode: the base rises apexRise (a low ballistic arc), the tires their own footClearance, peaking after the
+        # base (footPeakPhase); the legs reach down to touch at touchdownHeight and compress to landingHeight.
+        # Flat ground, from rest. Simulation result: joint speeds exceed the soft URDF limits (about 2.5x); not a
+        # validated hardware motion.
         jump:
           activate: true
-          apexRise: 0.36
-          crouchHeight: 0.22
-          takeoffHeight: 0.40
-          tuckHeight: 0.25
+          apexRise: 0.10
+          crouchHeight: 0.20
+          takeoffHeight: 0.30
+          tuckHeight: 0.25            # unused in foot-clearance mode
           crouchDuration: 0.50
-          thrustDuration: 0.17
+          thrustDuration: 0.15
           landingDuration: 0.30
           recoveryDuration: 0.60
+          footClearance: 0.31
+          footPeakPhase: 0.6
+          touchdownHeight: 0.38
+          landingHeight: 0.26
         targetDisplacementVelocity: 0.5
         targetRotationVelocity: 0.5
         # GUI/topic normalization maxima. The tires cannot roll sideways: a vy command selects the stepping gait

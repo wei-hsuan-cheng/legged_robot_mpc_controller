@@ -26,15 +26,29 @@ struct JumpReference {
     double thrustDuration = 0.20;
     double landingDuration = 0.30;
     double recoveryDuration = 0.60;
+    // Foot-clearance mode (footClearance > 0): the tires follow their own clearance profile in flight, peaking at
+    // footPeakPhase of the flight (after the base apex when above takeoffVelocity / (g flightDuration): 0.5 if
+    // touchdownHeight = takeoffHeight), and the legs retract by it: leg height = base height - clearance.
+    // tuckHeight is then unused. 0 keeps the tuck toward tuckHeight.
+    double footClearance = 0.0;
+    double footPeakPhase = 0.6;
+    double landingHeight = 0.0;  // Landing compression height [m]; 0: crouchHeight.
+    // Foot-clearance mode: base height when the tires meet the ground [m] (the legs reach down first); 0: takeoffHeight.
+    // Above takeoffHeight the flight ends earlier and slower, leaving the landing more travel to brake.
+    double touchdownHeight = 0.0;
   };
-  struct Sample { double height, velocity, acceleration, legHeight; };
+  struct Sample { double height, velocity, acceleration, legHeight, clearance = 0.0; };
   Settings settings;
-  double initialHeight, takeoffVelocity, flightDuration;
+  double initialHeight, takeoffVelocity, flightDuration, touchdownVelocity;
 
   JumpReference(Settings config, double height) : settings(config), initialHeight(height) {
     const double rise = height + settings.apexRise - settings.takeoffHeight;
     if (!(rise > 0.0) || !(settings.crouchHeight < settings.takeoffHeight)) {
       throw std::invalid_argument("jump needs apex above takeoff and crouch below takeoff");
+    }
+    if (settings.footClearance < 0.0 || !(settings.footPeakPhase > 0.0 && settings.footPeakPhase < 1.0) ||
+        settings.landingHeight < 0.0) {
+      throw std::invalid_argument("jump footClearance and landingHeight must be >= 0, footPeakPhase in (0, 1)");
     }
     for (double value : {height, settings.apexRise, settings.crouchHeight, settings.takeoffHeight,
                          settings.tuckHeight, settings.crouchDuration, settings.thrustDuration,
@@ -44,7 +58,23 @@ struct JumpReference {
       }
     }
     takeoffVelocity = std::sqrt(2.0 * gravity * rise);
-    flightDuration = 2.0 * takeoffVelocity / gravity;
+    const double drop = touchdownHeight() - settings.takeoffHeight;  // touchdown above takeoff: a shorter flight
+    if (!(takeoffVelocity * takeoffVelocity > 2.0 * gravity * drop)) {
+      throw std::invalid_argument("jump touchdownHeight must lie below the flight apex");
+    }
+    flightDuration = (takeoffVelocity + std::sqrt(takeoffVelocity * takeoffVelocity - 2.0 * gravity * drop)) / gravity;
+    touchdownVelocity = takeoffVelocity - gravity * flightDuration;  // negative: falling
+  }
+  double touchdownHeight() const {
+    return settings.footClearance > 0.0 && settings.touchdownHeight > 0.0 ? settings.touchdownHeight : settings.takeoffHeight;
+  }
+  double landingHeight() const { return settings.landingHeight > 0.0 ? settings.landingHeight : settings.crouchHeight; }
+  // Normalized tire-clearance profile over the flight, u in [0, 1]: 0 at takeoff and touchdown with zero velocity and
+  // acceleration (the tires leave and meet the ground at rest), 1 at u = footPeakPhase.
+  double footProfile(double u) const {
+    const double phi = settings.footPeakPhase;
+    if (u <= 0.0 || u >= 1.0) { return 0.0; }
+    return u < phi ? segment(u, phi, 0, 0, 0, 1, 0, 0).height : segment(u - phi, 1.0 - phi, 1, 0, 0, 0, 0, 0).height;
   }
   double takeoffTime() const { return settings.crouchDuration + settings.thrustDuration; }
   double touchdownTime() const { return takeoffTime() + flightDuration; }
@@ -74,17 +104,22 @@ struct JumpReference {
     }
     if (t < touchdownTime()) {
       const double f = t-takeoffTime();
+      const double height = c.takeoffHeight+takeoffVelocity*f-0.5*gravity*f*f;
+      if (c.footClearance > 0.0) {
+        const double clearance = c.footClearance * footProfile(f / flightDuration);
+        return {height, takeoffVelocity-gravity*f, -gravity, height - clearance, clearance};
+      }
       const double tuck = std::pow(std::sin(3.141592653589793*f/flightDuration), 2);
-      return {c.takeoffHeight+takeoffVelocity*f-0.5*gravity*f*f, takeoffVelocity-gravity*f, -gravity,
+      return {height, takeoffVelocity-gravity*f, -gravity,
               c.takeoffHeight+(c.tuckHeight-c.takeoffHeight)*tuck};
     }
     if (t < touchdownTime()+c.landingDuration) {
-      return segment(t-touchdownTime(), c.landingDuration, c.takeoffHeight, -takeoffVelocity,
-                     -gravity, c.crouchHeight, 0, 0);
+      return segment(t-touchdownTime(), c.landingDuration, touchdownHeight(), touchdownVelocity,
+                     -gravity, landingHeight(), 0, 0);
     }
     if (t < duration()) {
       return segment(t-touchdownTime()-c.landingDuration, c.recoveryDuration,
-                     c.crouchHeight, 0, 0, initialHeight, 0, 0);
+                     landingHeight(), 0, 0, initialHeight, 0, 0);
     }
     return {initialHeight, 0, 0, initialHeight};
   }

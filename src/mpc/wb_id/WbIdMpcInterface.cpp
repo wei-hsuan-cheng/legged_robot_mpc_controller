@@ -24,6 +24,9 @@
 #include "legged_robot_mpc_controller/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.h"
 #include "legged_robot_mpc_controller/mpc/wb_id/dynamics/WbIdDynamics.h"
 #include "legged_robot_mpc_controller/mpc/common/cost/TimeScaledPenalty.h"
+#include "legged_robot_mpc_controller/mpc/common/cost/JointTrackingCost.h"
+
+#include <numeric>
 
 namespace ocs2::humanoid {
 
@@ -119,6 +122,20 @@ void WbIdMpcInterface::setupOptimalControlProblem() {
   problemPtr_->finalCostPtr->add("terminalCost", factory.getTerminalCost());
   problemPtr_->finalCostPtr->add("baseMotionTrackingTerminalCost", factory.getBaseMotionTrackingTerminalCost());
   problemPtr_->finalCostPtr->add("jointTrackingTerminalCost", factory.getJointTrackingTerminalCost());
+  if (config_.jumpCosts.activate) {
+    // Jump-only joint posture weights (ocs2.costs.jump.jointPositions): JointTrackingCost swaps in those weights
+    // during a jump, but the instance above holds only the arm joints, and the legs are tracked by the generic Q.
+    // This instance covers every joint with zero weights outside the jump, so during a jump it adds the jump
+    // weights to the generic ones; nothing changes outside the jump.
+    const size_t joints = mpcRobotModelPtr_->getJointDim();
+    std::vector<size_t> all(joints);
+    std::iota(all.begin(), all.end(), size_t{0});
+    const matrix_t zero = matrix_t::Zero(static_cast<Eigen::Index>(joints), static_cast<Eigen::Index>(joints));
+    problemPtr_->stateCostPtr->add("jumpJointTrackingCost", std::make_unique<JointTrackingCost>(
+        zero, all, *referenceManagerPtr_, *mpcRobotModelPtr_, /*apply_arm_swing_reference=*/true));
+    problemPtr_->finalCostPtr->add("jumpJointTrackingTerminalCost", std::make_unique<JointTrackingCost>(
+        zero, all, *referenceManagerPtr_, *mpcRobotModelPtr_, /*apply_arm_swing_reference=*/false));
+  }
 
   if (config_.torsoTiltCost.activate) {
     problemPtr_->costPtr->add("torsoTiltCost", std::make_unique<WbIdTorsoTiltCost>(

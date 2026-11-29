@@ -6,8 +6,10 @@
 #
 #   record [NAME]  in the ros_jazzy container: runs the demo headless with the wheel KF in control, recording a bag,
 #                  then steps RViz through it on a virtual display (Xvfb :99) for the real-time and slow-motion frames.
-#   render [NAME]  where MuJoCo 3.13, numpy, Pillow and ffmpeg are installed (PYTHON, default python3): NAME.mp4
-#                  (real time, then the first jump at 0.25x, with captions and the base height).
+#   render [NAME] [--no-text]
+#                  where MuJoCo 3.13, numpy, Pillow and ffmpeg are installed (PYTHON, default python3): NAME.mp4
+#                  (real time, then the first jump at 0.25x, with captions and the base height); --no-text writes
+#                  NAME_clean.mp4, the two views only.
 #
 # Everything goes to <repo>/demo_videos/NAME/ (git-ignored, default NAME pineapple_jump).
 CMD=${1:?usage: pineapple_jump_video.sh record|render [NAME]}
@@ -36,7 +38,11 @@ case $CMD in
     python3 - "$D" "$R" "$SLOW" <<'PY' || exit 1
 import json, re, sys
 from pathlib import Path
+import yaml
 d, root, slow = Path(sys.argv[1]), Path(sys.argv[2]), float(sys.argv[3])
+config = yaml.safe_load((root / "config/pineapple/ros2_controllers.yaml").read_text())
+jump = config["humanoid_whole_body_inverse_dynamics_mpc_controller"]["ros__parameters"]["ocs2"]["reference"]["jump"]
+feet = jump.get("footClearance", 0.0) > 0.0
 result = json.loads((d / "run.json").read_text())
 t0 = result.get("takeover_time")
 if t0 is None:
@@ -49,8 +55,10 @@ phases = [[t0 - 1.5, "Planned stand-up"], [t0, "MPC: wheel balance"]]
 subs = []
 for k, (start, takeoff, touchdown, end) in enumerate(jumps, 1):
     phases += [[start, f"One-shot jump {k}"], [end, "MPC: wheel balance"]]
-    subs += [[start, "crouch"], [takeoff - 0.17, "thrust"], [takeoff, "flight (both wheels off, zero wrenches)"],
-             [touchdown, "landing"], [touchdown + 0.30, "recovery"], [end, ""]]
+    subs += [[start, "crouch"], [takeoff - jump["thrustDuration"], "thrust"],
+             [takeoff, "flight: the tires rise after the base" if feet else "flight (both wheels off, zero wrenches)"],
+             [touchdown, "landing: compress below the standing height" if feet else "landing"],
+             [touchdown + jump["landingDuration"], "recovery"], [end, ""]]
 end = jumps[-1][3] + 1.0
 labels = dict(terrain="none", start=t0 - 1.5, end=end, phases=phases, subtitles=sorted(subs))
 (d / "run_labels.json").write_text(json.dumps(labels, indent=1) + "\n")
@@ -83,19 +91,21 @@ PY
     ;;
   render)
     PY=${PYTHON:-python3}
+    TEXT=(); OUT=$NAME
+    if [ "${3:-}" = --no-text ]; then TEXT=(--no-text); OUT=${NAME}_clean; fi
     LOOKAT=$("$PY" -c "import json; print(','.join(map(str, json.load(open('$D/camera.json'))['lookat'])))")
     read START END < <("$PY" -c "import json; d=json.load(open('$D/slow_labels.json')); print(d['start'], d['end'])")
-    COMMON=(--robot pineapple --azimuth 90 --elev -6 --dist 2.6 "--lookat=$LOOKAT")  # = : the value may start with -
+    COMMON=(--robot pineapple --azimuth 90 --elev -6 --dist 2.6 "--lookat=$LOOKAT" "${TEXT[@]}")  # = : may start with -
     "$PY" "$R/tests/tuning/render_upkie_video.py" "$D/run" "${COMMON[@]}" --rviz-frames "$D/rviz" \
-      --out "$D/realtime.mp4" || exit 1
+      --out "$D/realtime_$OUT.mp4" || exit 1
     "$PY" "$R/tests/tuning/render_upkie_video.py" "$D/run" "${COMMON[@]}" --rviz-frames "$D/rviz_slow" \
-      --start "$START" --end "$END" --speed $SLOW --out "$D/slow.mp4" || exit 1
-    printf "file '%s'\nfile '%s'\n" "$D/realtime.mp4" "$D/slow.mp4" > "$D/concat.txt"
-    ffmpeg -y -loglevel error -f concat -safe 0 -i "$D/concat.txt" -c copy "$D/$NAME.mp4"
-    ls -la "$D/$NAME.mp4"
+      --start "$START" --end "$END" --speed $SLOW --out "$D/slow_$OUT.mp4" || exit 1
+    printf "file '%s'\nfile '%s'\n" "$D/realtime_$OUT.mp4" "$D/slow_$OUT.mp4" > "$D/concat_$OUT.txt"
+    ffmpeg -y -loglevel error -f concat -safe 0 -i "$D/concat_$OUT.txt" -c copy "$D/$OUT.mp4"
+    ls -la "$D/$OUT.mp4"
     ;;
   *)
-    echo "usage: pineapple_jump_video.sh record|render [NAME]"
+    echo "usage: pineapple_jump_video.sh record [NAME] | render [NAME] [--no-text]"
     exit 2
     ;;
 esac

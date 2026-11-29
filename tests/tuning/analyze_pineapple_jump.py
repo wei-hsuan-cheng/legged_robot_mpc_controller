@@ -85,11 +85,38 @@ def analyze(prefix, plot=False):
         effort_pass = all(m["measured_peak_Nm"] <= 1.001*m["effort_limit_Nm"] for m in motors.values())
         plan_pass = all(m["planned_peak_Nm"] <= 1.01*m["effort_limit_Nm"] for m in motors.values())
         speed_pass = all(m["measured_peak_rad_s"] <= 1.01*m["velocity_limit_rad_s"] for m in motors.values())
+        # Phase: when the base and the tires (the lower one) peak, how far the base had risen when both tires left
+        # the ground, and how far the landing compressed below the pre-jump height.
+        lowest = np.min(wheel_heights, axis=1)
+        flight = sel & (times <= touchdown + 0.3)
+        base_apex = float(times[flight][np.argmax(base[flight])])
+        wheel_apex = float(times[flight][np.argmax(lowest[flight])])
+        off = np.flatnonzero(sel & (lowest > 0.005))
+        liftoff = float(times[off[0]]) if off.size else float("nan")
+        landing = (times >= touchdown) & (times <= end)
+        ratio = lambda key, limit: max(m[key] / m[limit] for m in motors.values())
+        power = {j: float(np.nanmax(np.abs(col("meas_tau/" + j)[sensor] * col("meas_v/" + j)[sensor]))) for j in limits}
+        phase = dict(base_apex_s=base_apex - takeoff, wheel_apex_s=wheel_apex - takeoff,
+                     wheel_lag_s=wheel_apex - base_apex, liftoff_s=liftoff - takeoff,
+                     base_rise_at_liftoff_m=float(np.interp(liftoff, times, base) - z0) if off.size else float("nan"),
+                     landing_dip_m=float(z0 - np.min(base[landing])) if np.any(landing) else float("nan"),
+                     peak_speed_ratio=ratio("measured_peak_rad_s", "velocity_limit_rad_s"),
+                     peak_planned_torque_ratio=ratio("planned_peak_Nm", "effort_limit_Nm"),
+                     peak_applied_torque_ratio=ratio("measured_peak_Nm", "effort_limit_Nm"),
+                     peak_power_W=max(power.values()))
+        # Foot-clearance jump (ocs2.reference.jump.footClearance): high tires, a low base, tires peaking after the
+        # base, a landing that compresses below the standing height, within torque and near the speed limits.
+        phase["foot_jump_checks"] = {
+            "clearance_ge_0.28": bool(lift >= 0.28), "base_rise_le_0.15": bool(rise <= 0.15),
+            "wheel_lag_ge_0.03s": bool(phase["wheel_lag_s"] >= 0.03), "landing_dip_ge_0.06": bool(phase["landing_dip_m"] >= 0.06),
+            "stable": bool(settled and result.get("balance_survived", False)),
+            "torque_within_limits": bool(effort_pass and plan_pass)}  # joint speed: reported (peak_speed_ratio), no bar
+        phase["foot_jump_pass"] = all(phase["foot_jump_checks"].values())
         scores.append(dict(start=start, takeoff=takeoff, touchdown=touchdown, end=end, baseline_z_m=z0,
                            base_rise_m=rise, com_rise_m=float(np.max(com_heights[sel])-com0),
                            simultaneous_wheel_clearance_m=float(lift), longest_sampled_flight_s=float(max_flight),
                            max_estimated_tilt_rad=tilt, max_gt_tilt_rad=float(np.max(gt_tilt[sel])),
-                           stable_after_recovery=settled, motors=motors,
+                           stable_after_recovery=settled, motors=motors, **phase,
                            height_and_landing_pass=height_pass, applied_effort_within_limits=effort_pass,
                            planned_effort_within_limits=plan_pass, speed_within_urdf_limits=speed_pass,
                            accepted=height_pass and effort_pass and plan_pass and speed_pass))
@@ -114,6 +141,8 @@ def analyze(prefix, plot=False):
         for i, side in enumerate(("left", "right")):
             ax[1].plot(times-origin, wheel_heights[:, i], label=side + " tire bottom (GT FK)")
             ax[2].plot(ts-origin, forces[:, i], label=side + " normal force")
+        before = (times >= origin - 0.25) & (times < origin)
+        ax[1].plot(times-origin, base - np.median(base[before]), "k--", label="base rise above pre-jump height")
         for j, bounds in limits.items():
             ax[3].plot(ts-origin, col("meas_tau/"+j)/bounds["effort"], label=j)
             ax[4].plot(ts-origin, col("meas_v/"+j)/bounds["velocity"], label=j)

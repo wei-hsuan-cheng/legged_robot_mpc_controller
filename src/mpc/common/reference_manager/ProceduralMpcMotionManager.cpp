@@ -80,6 +80,20 @@ ProceduralMpcMotionManager::ProceduralMpcMotionManager(GaitMap gaitMap,
         referenceConfig_.jump.tuckHeight > referenceConfig_.postureHeights.back()) {
       throw std::invalid_argument("jump crouch/takeoff/tuck must be covered by the posture table");
     }
+    if (referenceConfig_.jump.footClearance > 0.0) {
+      // Foot-clearance mode: the legs retract to (base height - tire clearance), which must stay inside the table.
+      const double low = referenceConfig_.postureHeights.front();
+      const double high = referenceConfig_.postureHeights.back();
+      if (check.landingHeight() < low || check.landingHeight() > high || check.touchdownHeight() > high) {
+        throw std::invalid_argument("jump landingHeight/touchdownHeight must be covered by the posture table");
+      }
+      for (double f = 0.0; f <= check.flightDuration; f += 0.005) {
+        if (check.sample(check.takeoffTime() + f).legHeight < low - 1e-9) {
+          throw std::invalid_argument("jump footClearance needs a leg height below the posture table at " +
+                                      std::to_string(f) + " s into the flight: lower it or raise apexRise/takeoffHeight");
+        }
+      }
+    }
   }
 }
 
@@ -373,7 +387,12 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
       vector_t postureState = initState;
       robot.setJointAngles(postureState, posture(settings.takeoffHeight));
       const double takeoffOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
-      robot.setJointAngles(postureState, posture(settings.tuckHeight));
+      // The posture at the base apex: the tuck, or in foot-clearance mode the leg height at mid-flight.
+      const double apexLeg = settings.footClearance > 0.0
+          ? referenceConfig_.defaultBaseHeight + settings.apexRise - settings.footClearance * JumpReference(settings,
+                referenceConfig_.defaultBaseHeight).footProfile(0.5)
+          : settings.tuckHeight;
+      robot.setJointAngles(postureState, posture(apexLeg));
       const double tuckOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
       // apexRise remains a desired BASE rise even though the flight is planned for the whole-body CoM.
       settings.apexRise += tuckOffset - takeoffOffset;
@@ -421,7 +440,12 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
     if (phase >= jump_->takeoffTime() && phase < jump_->touchdownTime()) {
       // Only the whole-body CoM is ballistic. Tucking changes its offset from the base.
       // Correct both base height and velocity, so posture tracking does not fight conservation of momentum.
-      const auto offset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(state);
+      auto offset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(state);
+      if (jump_->settings.footClearance > 0.0) {
+        // Foot-clearance mode: the tires keep their clearance below the corrected base (one fixed-point pass).
+        robot.setJointAngles(state, posture(s.height + takeoffComOffset - offset(0) - s.clearance));
+        offset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(state);
+      }
       pose(2) += takeoffComOffset - offset(0);
       robot.setBasePose(state, pose);
       state(robot.getBaseComVelocityStartindex() + 2) -= offset(1);
