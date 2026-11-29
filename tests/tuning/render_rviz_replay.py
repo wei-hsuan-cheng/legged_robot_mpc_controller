@@ -148,7 +148,9 @@ def main():
         print(f"RViz render area {width}x{height} (window {window})", flush=True)
         (args.out / "rviz_size.json").write_text(json.dumps(dict(width=width, height=height)) + "\n")
         time.sleep(5.0)  # robot model and meshes load
-        for k in range(frames + 1):
+        # Pre-roll: with only the first frame's state published, RViz draws its first frame without the link
+        # transforms (a white, unposed model). Feed it the half second before the window first (distinct stamps).
+        for k in range(-int(0.5 * args.fps), frames + 1):
             t = start + k / args.fps
             message = Clock()
             message.clock.sec, message.clock.nanosec = int(t), int((t - int(t)) * 1e9)
@@ -167,6 +169,9 @@ def main():
                     publishers[key[0]].publish(entries[i][1])
                     cursors[key] = i
             rclpy.spin_once(node, timeout_sec=0.0)
+            if k < 0:
+                time.sleep(0.1)
+                continue
             time.sleep(args.settle if k else 2.0)
             cv2.imwrite(str(args.out / f"rviz_{k:05d}.png"), xwd_image(window, args.display))
             if k % 150 == 0:
