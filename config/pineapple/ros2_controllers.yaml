@@ -59,7 +59,8 @@ humanoid_linear_kf:
 
 
 # Pineapple wheel-legged robot: Upkie's WB-ID MPC with rolling-wheel contacts (docs/pineapple.md), plus a hip ab/ad
-# joint per leg and no arm. Numeric tuning and posture references are the pineapple_manipulator baseline.
+# joint per leg and no arm. Normal locomotion/posture references retain the pineapple_manipulator baseline;
+# the dedicated jump has its own motion and cost settings below.
 # Estimated base: floating_base_source:=state_estimator floating_base_estimator:=humanoid_linear_kf (the default),
 # starting seated with the planned stand-up, as Upkie. Ground-truth base from a standing spawn:
 # floating_base_source:=ground_truth_state initial_pose_file:=<share>/config/pineapple/initial_pose_standing.yaml and
@@ -195,6 +196,13 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           policyTimeOffset: 0.000
 
       costs:
+        # Original Q/Qf and barriers remain unchanged outside the one-shot jump.
+        jump:
+          activate: true
+          baseVelocityZ: 50.0
+          jointPositions: [50.0, 30.0, 10.0, 0.0, 50.0, 30.0, 10.0, 0.0]
+          torqueBarrierScale: 500.0
+          velocityBarrierScale: 3.0
         qScaling: 1.0
         rScaling: 0.001
         terminalCostScaling: 1.0
@@ -295,6 +303,19 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           activate: false
 
       reference:
+        # One-shot Triangle/topic request: crouch, push off, ballistic flight, land, recover.
+        # apexRise is base rise, not swingHeight or guaranteed wheel clearance. Flat ground, from rest first.
+        # Simulation checkpoint: jump speeds exceed the soft URDF limits; not a validated hardware motion.
+        jump:
+          activate: true
+          apexRise: 0.36
+          crouchHeight: 0.22
+          takeoffHeight: 0.40
+          tuckHeight: 0.25
+          crouchDuration: 0.50
+          thrustDuration: 0.17
+          landingDuration: 0.30
+          recoveryDuration: 0.60
         targetDisplacementVelocity: 0.5
         targetRotationVelocity: 0.5
         # GUI/topic normalization maxima. The tires cannot roll sideways: a vy command selects the stepping gait
@@ -364,13 +385,10 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         # wheel_drive (both wheels down, rolling and turning) is the rest gait; the others are requested on
         # /humanoid/gait_command (held while requested, "" returns to the ladder) and roll while they step.
         templates:
-          names: [wheel_drive, trot, jump]
+          names: [wheel_drive, trot]
           wheel_drive: {modeSequence: [STANCE], switchingTimes: [0.0, 0.5]}
           walk: {modeSequence: [STANCE, RF, STANCE, LF], switchingTimes: [0.0, 0.3, 0.55, 0.85, 1.1], swingHeight: 0.12}
           trot: {modeSequence: [RF, STANCE, LF, STANCE], switchingTimes: [0.0, 0.25, 0.35, 0.6, 0.7], swingHeight: 0.12}
-          # Symmetric jump: thrust in stance, then both wheels off the ground; FLY plans zero wrenches and lifts the tires.
-          jump: {modeSequence: [STANCE, FLY], switchingTimes: [0.0, 0.5, 0.75], swingHeight: 0.3}
-          
 
         transitions:
           minDwellTime: 0.2

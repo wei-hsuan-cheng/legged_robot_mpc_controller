@@ -111,7 +111,7 @@ bool WbIdWheelContactConstraintCppAd::isActive(scalar_t time) const {
     case Type::Rolling:
       return flags[contactIndex_];
     case Type::SwingVertical:
-      return !flags[contactIndex_];
+      return !flags[contactIndex_] && !referenceManagerPtr_->isJumpFlight(time);
     case Type::Lateral:
       for (const bool flag : flags) {
         if (flag) {

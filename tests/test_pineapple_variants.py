@@ -37,8 +37,15 @@ def numeric_parameters(value, prefix=""):
 
 
 class PineappleVariantsTest(unittest.TestCase):
-    def test_baseline_numeric_parameters_are_identical(self):
-        self.assertEqual(numeric_parameters(config(ROBOTS[0])), numeric_parameters(config(ROBOTS[1])))
+    def test_locomotion_objective_and_limits_keep_the_original_baseline(self):
+        # Gaits can be tuned independently; the dedicated jump is not a locomotion-cost change.
+        armless, armed = (config(robot)[CONTROLLER]["ros__parameters"] for robot in ROBOTS)
+        for section in ("control", "bringUp"):
+            self.assertEqual(numeric_parameters(armless[section]), numeric_parameters(armed[section]))
+        for section in ("costs", "constraints", "solver", "mpc"):
+            a = {k: v for k, v in armless["ocs2"][section].items() if k != "jump"}
+            b = {k: v for k, v in armed["ocs2"][section].items() if k != "jump"}
+            self.assertEqual(numeric_parameters(a), numeric_parameters(b))
         for robot in ROBOTS:
             p = config(robot)[CONTROLLER]["ros__parameters"]
             self.assertEqual(p["robot"]["jointNames"], LEGS)
@@ -46,6 +53,13 @@ class PineappleVariantsTest(unittest.TestCase):
         p = config("pineapple")[CONTROLLER]["ros__parameters"]
         self.assertNotIn("fixedJointNames", p["ocs2"]["model"])
         self.assertTrue(p["paths"]["libFolder"].endswith("/chassis_only"))
+
+    def test_dedicated_jump_is_not_a_periodic_gait(self):
+        p = config("pineapple")[CONTROLLER]["ros__parameters"]["ocs2"]
+        self.assertTrue(p["reference"]["jump"]["activate"])
+        self.assertNotIn("jump", p["gait"]["templates"]["names"])
+        self.assertNotIn("jump", p["gait"]["transitions"]["ladder"])
+        self.assertGreaterEqual(p["reference"]["jump"]["apexRise"], 0.30)
 
     def test_stand_up_is_a_validated_arm_free_plan(self):
         armless = ROOT / "config/pineapple/stand_up_trajectory.yaml"

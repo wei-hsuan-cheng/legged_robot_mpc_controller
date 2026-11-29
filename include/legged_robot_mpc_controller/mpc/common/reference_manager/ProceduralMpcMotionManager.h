@@ -154,6 +154,8 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
   /// single-support test); an empty name returns to the ladder from stance. Thread-safe; takes
   /// effect at the next solve, spliced in like a ladder change.
   void requestGait(const std::string& gait);
+  /** Solver thread: drop an unfinished maneuver when leaving locomotion (sit-down/fall/idle). */
+  void cancelJump(scalar_t time);
 
   TargetMode getTargetMode() const { return targetMode_.load(std::memory_order_acquire); }
 
@@ -189,6 +191,11 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
   std::mutex requestedGaitMutex_;
   std::string requestedGait_;        // written by requestGait(), read by the solver thread
   bool requestedGaitActive_{false};  // solver thread only
+  bool jumpRequestHeld_{false};
+  std::unique_ptr<JumpReference> jump_;
+  scalar_t jumpStartTime_{0.0};
+  vector_t jumpAnchor_;
+  bool runJump(const std::string& request, scalar_t initTime, scalar_t finalTime, const vector_t& initState);
 
   // Stair climbing: semantic config is shared with the ROS thread; the compiled
   // plan is owned by the solver thread (created / cleared in preSolverRun).

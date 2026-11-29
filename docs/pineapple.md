@@ -167,6 +167,11 @@ The posture table ([posture_table.yaml](../config/pineapple_manipulator/posture_
 
 ## Stand-up and sit-down
 
+The arm-free robot additionally has a [dedicated vertical jump](pineapple_jump.md), separate from the periodic gait templates.
+Its crouch, thrust, CoM-consistent flight, soft tuck and landing are handled as a one-shot motion requested by Triangle or the existing `jump` topic value.
+Only `ocs2.costs.jump` changes weights during that maneuver; ordinary Q/Qf, actuator bounds, locomotion and the stand-up/sit-down exports remain unchanged.
+Repeated flat simulations cleared 0.308--0.314 m with both wheels and raised the base 0.388--0.400 m, but exceeded configured URDF joint-speed bounds; read the jump document's limitations before testing.
+
 Upkie's method ([Upkie contact-aware stand-up](upkie_stand_up_optimization.md)) with Pineapple's supports, in [`config/pineapple_manipulator/stand_up_to/`](../config/pineapple_manipulator/stand_up_to):
 
 | File | Role |

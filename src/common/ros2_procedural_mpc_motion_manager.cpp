@@ -104,6 +104,7 @@ void Ros2ProceduralMpcMotionManager::preSolverRun(
   const ocs2::ReferenceManagerInterface& referenceManager)
 {
   if (!operator_motion_enabled_.load()) {
+    cancelJump(initTime);
     setVelocityCommand(ocs2::humanoid::WalkingVelocityCommand(0.0, 0.0, hold_height_, 0.0));
     setTargetMode(TargetMode::BaseTwist);
     requestGait("");

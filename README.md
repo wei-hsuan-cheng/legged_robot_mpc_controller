@@ -110,7 +110,7 @@ The first launch of each robot generates and compiles its CppAD libraries (sever
 
 - **G1 and H2** walk in `base_twist` mode on a gait ladder (G1 `[stance, walk, trot, run]`, H2 `[stance, trot, run]`); a forward command of 0.75 m/s or more requests running. H2 runs up to 2.0 m/s (grounded running); G1's revised ladder is not yet simulation-tested. H2's two head joints stay active in its MPC.
 - **Upkie** spawns kneeling. Press **Stand Up** in the GUI (or **Square** on the gamepad, L2 released) for the planned [contact-aware stand-up](./docs/upkie_stand_up_optimization.md); **Sit Down** brakes and kneels again. The wheel-aware linear KF drives the MPC (no ground truth in control). Falls latch a damping state; there is no automatic recovery. Forward speed, yaw rate and height are commanded; it does not drive sideways. Contact geometry is shared through one [geometry file](./docs/upkie_geometry.md).
-- **Pineapple family** spawns seated and uses the same bring-up. Besides rolling (`wheel_drive`) it has `jump`, `walk` and `trot` (`/humanoid/gait_command` or the gamepad), and a sideways command switches it to `trot`. The arm-equipped `pineapple_manipulator` is the original tested baseline (including 40 mm steps without a terrain map); the lighter `pineapple` has its own contact-aware stand-up/sit-down plan and retains the original locomotion tuning. Both share scene settings and offer `scene_course.xml` and `scene_gauntlet.xml`. See [variant scope and testing](./docs/pineapple.md). The MuJoCo viewer follows the robot (**T** toggles the free camera).
+- **Pineapple family** spawns seated and uses the same bring-up. The arm-equipped `pineapple_manipulator` keeps its original rolling and stepping gaits, including the periodic hop. The arm-free `pineapple` has its own stand-up/sit-down plan and a separate [one-shot vertical jump](./docs/pineapple_jump.md): crouch, thrust, flight, landing and balance. Flat MuJoCo trials reached 30.8-31.4 cm wheel clearance and 38.8-40.0 cm base rise, but exceeded URDF leg-speed bounds; this is not hardware validation. Normal locomotion costs and actuator bounds are unchanged. Both share scene settings and offer `scene_course.xml` and `scene_gauntlet.xml`. See [variant scope and testing](./docs/pineapple.md). The MuJoCo viewer follows the robot (**T** toggles the free camera).
 
 ### Launch arguments
 
@@ -171,7 +171,8 @@ The GUI (`base_command_device:=gui`, default) and the separate [`legged_robot_te
 - Right stick forward/back raises/lowers height, with a 30% deadband (`height_axis_threshold` in the teleop YAML)
   to avoid accidental changes while turning. Recenter the stick to hold height.
 - Release L2 to stop; L1 with L2 released centers (zero velocity, nominal height, level trunk).
-- Upkie and Pineapple: Circle cycles `walk` -> `trot` -> `wheel_drive`, Triangle jumps while held, Square stands up or sits down.
+- Upkie and Pineapple: Circle cycles the enabled stepping gaits back to `wheel_drive`; Square stands up or sits down.
+- Arm-free Pineapple: at rest and nominal height, Triangle requests one jump, even while held; release and press again to repeat. Upkie and Pineapple with manipulator retain the periodic jump while Triangle is held.
 - Upkie and Pineapple: D-pad left/right (with L2 held) leans the trunk left/right, up to `ocs2.reference.maxBaseRoll`
   (0.25 / 0.3 rad); the roll holds when L2 is released and levels on L1, a stand-up, sit-down or fall. Each leg takes
   the posture of its own hip height, so the wheels stay on the ground. Other publishers: `geometry_msgs/Vector3` on

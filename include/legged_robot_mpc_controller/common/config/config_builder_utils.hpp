@@ -112,6 +112,15 @@ ocs2::humanoid::ReferenceConfig buildReferenceConfig(const Params& params)
   const auto& r = params.ocs2.reference;
 
   ocs2::humanoid::ReferenceConfig config;
+  config.jump.activate = r.jump.activate;
+  config.jump.apexRise = r.jump.apexRise;
+  config.jump.crouchHeight = r.jump.crouchHeight;
+  config.jump.takeoffHeight = r.jump.takeoffHeight;
+  config.jump.tuckHeight = r.jump.tuckHeight;
+  config.jump.crouchDuration = r.jump.crouchDuration;
+  config.jump.thrustDuration = r.jump.thrustDuration;
+  config.jump.landingDuration = r.jump.landingDuration;
+  config.jump.recoveryDuration = r.jump.recoveryDuration;
   config.targetDisplacementVelocity = r.targetDisplacementVelocity;
   config.targetRotationVelocity = r.targetRotationVelocity;
   config.maxDisplacementVelocityX = r.maxDisplacementVelocityX;

@@ -204,6 +204,12 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           validation: {bounds<>: [0.0, 0.5]}}
       debugPrint: {type: bool, default_value: false, description: "Print MPC debug information"}
     costs:
+      jump:
+        activate: {type: bool, default_value: false, description: "Jump-only tracking and actuator barrier settings; original Q/Qf and penalties outside the maneuver"}
+        baseVelocityZ: {type: double, default_value: 50.0, description: "Vertical velocity weight replacing Q/Qf during the jump", validation: {gt_eq: [0.0]}}
+        jointPositions: {type: double_array, default_value: [], description: "Jump-only joint posture weights in robot.jointNames order; keep free wheel angles at zero", validation: {element_bounds<>: [0.0, 1000000.0]}}
+        torqueBarrierScale: {type: double, default_value: 20.0, description: "Multiply the original torque barrier only during a dedicated jump; still soft", validation: {gt: [0.0]}}
+        velocityBarrierScale: {type: double, default_value: 3.0, description: "Multiply the original joint velocity barrier only during a dedicated jump; still soft", validation: {gt: [0.0]}}
       qScaling: {type: double, default_value: 1.0, description: "Scaling applied to the whole Q matrix"}
       rScaling: {type: double, default_value: 0.001, description: "Scaling applied to the whole R matrix"}
       terminalCostScaling: {type: double, default_value: 3.0, description: "Scaling applied to the terminal cost
@@ -415,6 +421,16 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
       swingFootZeroWrench:
         activate: {type: bool, default_value: true, description: "Enable zero contact-wrench equalities for swing feet; disable only for diagnostic ablation"}
     reference:
+      jump:
+        activate: {type: bool, default_value: false, description: "Handle jump requests as a one-shot crouch/thrust/flight/landing, outside the gait ladder"}
+        apexRise: {type: double, default_value: 0.30, description: "Desired base rise from starting height [m], not guaranteed wheel clearance", validation: {gt: [0.0]}}
+        crouchHeight: {type: double, default_value: 0.25, description: "Crouch and landing-compression height [m]", validation: {gt: [0.0]}}
+        takeoffHeight: {type: double, default_value: 0.44, description: "Base height above support at takeoff and touchdown [m]", validation: {gt: [0.0]}}
+        tuckHeight: {type: double, default_value: 0.32, description: "Posture-table height for the flight tuck [m]", validation: {gt: [0.0]}}
+        crouchDuration: {type: double, default_value: 0.50, description: "Crouch preparation time [s]", validation: {gt: [0.0]}}
+        thrustDuration: {type: double, default_value: 0.20, description: "Leg extension time before flight [s]", validation: {gt: [0.0]}}
+        landingDuration: {type: double, default_value: 0.30, description: "Landing compression time [s]", validation: {gt: [0.0]}}
+        recoveryDuration: {type: double, default_value: 0.60, description: "Return to starting height [s]", validation: {gt: [0.0]}}
       groundHeight:
         useEstimate: {type: bool, default_value: false, description: "Ground per contact from the estimate instead of
             fixed z=0: each stance contact's FK height (a wheel's tire bottom) is its ground, held through its swing,

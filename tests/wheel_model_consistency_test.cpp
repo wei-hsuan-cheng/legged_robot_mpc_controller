@@ -18,6 +18,8 @@
 #include "legged_robot_mpc_controller/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.h"
 #include "legged_robot_mpc_controller/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.h"
 #include "legged_robot_mpc_controller/mpc/wb_id/initialization/WbIdInitializer.h"
+#include "legged_robot_mpc_controller/mpc/common/cost/BaseMotionTrackingCost.h"
+#include "legged_robot_mpc_controller/mpc/common/cost/JointTrackingCost.h"
 
 using namespace ocs2;
 using namespace ocs2::humanoid;
@@ -164,6 +166,42 @@ int main(int argc, char** argv) {
     require(worstValue < 2e-7, "generated model disagrees with direct equations");
     require(worstJacobian < 2e-7, "generated Jacobian disagrees with finite differences");
     require(minimumSingular > 1e-6, "double-support input equality Jacobian is rank deficient");
+    x.segment<6>(robot.getBaseComVelocityStartindex()).setZero();
+    const vector_t jointVelocity = vector_t::LinSpaced(6, -.2, .2);
+    robot.setJointVelocities(x, u, jointVelocity);
+    const auto offset = reference.getCenterOfMassOffsetAndRate(x);
+    vector_t shifted = x;
+    shifted.segment(6, 6) += 1e-6*jointVelocity;
+    require(std::abs((reference.getCenterOfMassOffsetAndRate(shifted)(0)-offset(0))/1e-6-offset(1)) < 1e-6,
+            "internal CoM offset velocity disagrees with kinematic finite difference");
+
+    BaseMotionTrackingCost baseCost(matrix_t::Identity(12, 12), reference, robot);
+    JointTrackingCost jointCost(matrix_t::Identity(6, 6), {0,1,2,3,4,5}, reference, robot, false);
+    TargetTrajectories targets({0., 2.}, {vector_t::Zero(24), vector_t::Zero(24)}, {u, u});
+    const double originalBase = baseCost.getValue(.5, x, targets, pre);
+    const double originalJoint = jointCost.getValue(.5, x, targets, pre);
+    JumpReference::Costs jumpCosts;
+    jumpCosts.activate = true;
+    jumpCosts.baseVelocityZ = 50;
+    jumpCosts.jointPositions = {50,30,0,50,30,0};
+    reference.setJumpCosts(jumpCosts);
+    reference.setJumpFlightWindow(.4, .8, .1, 1.0);
+    require(reference.isJumpFlight(.5) && !reference.isJumpFlight(.8), "jump flight window is not half-open");
+    require(!reference.hasJumpCosts(.05) && reference.hasJumpCosts(.5) && !reference.hasJumpCosts(1.),
+            "jump costs leaked outside the maneuver");
+    for (const StateCost* cost : {static_cast<StateCost*>(&baseCost), static_cast<StateCost*>(&jointCost)}) {
+      const auto approximation = cost->getQuadraticApproximation(.5, x, targets, pre);
+      for (Eigen::Index k = 0; k < x.size(); ++k) {
+        auto plus = x.eval(), minus = x.eval();
+        plus(k) += 1e-6; minus(k) -= 1e-6;
+        const double finite = (cost->getValue(.5, plus, targets, pre)-cost->getValue(.5, minus, targets, pre))/2e-6;
+        require(std::abs(finite-approximation.dfdx(k)) < 1e-4, "jump tracking gradient disagrees with value");
+      }
+    }
+    reference.setJumpFlightWindow(INFINITY, INFINITY);
+    require(baseCost.getValue(.5, x, targets, pre) == originalBase &&
+            jointCost.getValue(.5, x, targets, pre) == originalJoint,
+            "resetting a jump did not restore the original objective");
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

@@ -23,6 +23,7 @@
 #include "legged_robot_mpc_controller/mpc/wb_id/constraint/WbIdJointVelocityLimitConstraint.h"
 #include "legged_robot_mpc_controller/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.h"
 #include "legged_robot_mpc_controller/mpc/wb_id/dynamics/WbIdDynamics.h"
+#include "legged_robot_mpc_controller/mpc/common/cost/TimeScaledPenalty.h"
 
 namespace ocs2::humanoid {
 
@@ -81,6 +82,7 @@ WbIdMpcInterface::WbIdMpcInterface(Config config, bool setupOCP)
       GaitSchedule::createGaitSchedule(config_.initialModeSchedule, config_.defaultModeSequenceTemplate, modelSettings_, verbose_),
       std::move(swingTrajectoryPlanner), *pinocchioInterfacePtr_, *mpcRobotModelPtr_);
   referenceManagerPtr_->setArmSwingSettings(config_.armSwing);
+  referenceManagerPtr_->setJumpCosts(config_.jumpCosts);
   referenceManagerPtr_->setCaptureFootPlacementSettings(config_.captureFootPlacement);
   referenceManagerPtr_->setUseTerrainHeightEstimate(config_.useTerrainHeightEstimate, config_.maxTerrainHeightStep);
   // Rolling wheels: the contact frames are the wheel centres, a radius above the ground.
@@ -152,13 +154,19 @@ void WbIdMpcInterface::setupOptimalControlProblem() {
             *pinocchioInterfacePtr_, mapping, mpcRobotModelPtr_->getStateDim(), config_.armSelfCollision));
   }
   if (config_.activateJointVelocityLimits) {
+    std::unique_ptr<PenaltyBase> penalty = std::make_unique<RelaxedBarrierPenalty>(config_.jointVelocityLimitBarrierConfig);
+    if (config_.jumpCosts.activate) {
+      penalty = std::make_unique<TimeScaledPenalty>(std::move(penalty), [reference = referenceManagerPtr_.get()](scalar_t t) {
+        return reference->hasJumpCosts(t) ? reference->getJumpCosts().velocityBarrierScale : 1.0;
+      });
+    }
     // The URDF velocity limits of the MPC joints, in pinocchio's joint order (= the MPC's).
     const auto nj = static_cast<Eigen::Index>(mpcRobotModelPtr_->getJointDim());
     const vector_t velocityLimits = config_.velocityScaling * pinocchioInterfacePtr_->getModel().velocityLimit.tail(nj);
     problemPtr_->stateSoftConstraintPtr->add(
         "jointVelocityLimits",
         std::make_unique<StateSoftConstraint>(std::make_unique<WbIdJointVelocityLimitConstraint>(*mpcRobotModelPtr_, velocityLimits),
-                                              std::make_unique<RelaxedBarrierPenalty>(config_.jointVelocityLimitBarrierConfig)));
+                                              std::move(penalty)));
   }
 
   // The inverse dynamics: base rows everywhere, joint rows and torque limits in the window.
@@ -173,11 +181,17 @@ void WbIdMpcInterface::setupOptimalControlProblem() {
                                                                       *mpcRobotModelADPtr_, modelSettings_, torqueWindowPtr_));
   }
   if (config_.activateJointTorqueLimits) {
+    std::unique_ptr<PenaltyBase> penalty = std::make_unique<RelaxedBarrierPenalty>(config_.torqueLimitBarrierConfig);
+    if (config_.jumpCosts.activate) {
+      penalty = std::make_unique<TimeScaledPenalty>(std::move(penalty), [reference = referenceManagerPtr_.get()](scalar_t t) {
+        return reference->hasJumpCosts(t) ? reference->getJumpCosts().torqueBarrierScale : 1.0;
+      });
+    }
     problemPtr_->softConstraintPtr->add(
         "jointTorqueLimits",
         std::make_unique<StateInputSoftConstraint>(
             std::make_unique<WbIdJointTorqueLimitConstraint>(*mpcRobotModelPtr_, config_.torqueLimits, torqueWindowPtr_),
-            std::make_unique<RelaxedBarrierPenalty>(config_.torqueLimitBarrierConfig)));
+            std::move(penalty)));
   }
 
   // Contacts.

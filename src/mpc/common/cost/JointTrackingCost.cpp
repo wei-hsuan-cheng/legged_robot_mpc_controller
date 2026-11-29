@@ -89,7 +89,13 @@ scalar_t JointTrackingCost::getValue(
   const PreComputation&) const
 {
   const vector_t deviation = getDeviation(time, state, target_trajectories);
-  return 0.5 * deviation.dot(gains_ * deviation);
+  matrix_t gains = gains_;
+  if (reference_manager_ptr_->hasJumpCosts(time)) {
+    for (size_t i = 0; i < joint_block_indices_.size(); ++i) {
+      gains(i, i) = reference_manager_ptr_->getJumpCosts().jointPositions.at(joint_block_indices_[i]);
+    }
+  }
+  return 0.5 * deviation.dot(gains * deviation);
 }
 
 ScalarFunctionQuadraticApproximation JointTrackingCost::getQuadraticApproximation(
@@ -100,11 +106,17 @@ ScalarFunctionQuadraticApproximation JointTrackingCost::getQuadraticApproximatio
 {
   const vector_t deviation = getDeviation(time, state, target_trajectories);
   const matrix_t jacobian = getStateJacobian();
+  matrix_t gains = gains_;
+  if (reference_manager_ptr_->hasJumpCosts(time)) {
+    for (size_t i = 0; i < joint_block_indices_.size(); ++i) {
+      gains(i, i) = reference_manager_ptr_->getJumpCosts().jointPositions.at(joint_block_indices_[i]);
+    }
+  }
 
   ScalarFunctionQuadraticApproximation approximation;
-  approximation.f = 0.5 * deviation.dot(gains_ * deviation);
-  approximation.dfdx = jacobian.transpose() * gains_ * deviation;
-  approximation.dfdxx = jacobian.transpose() * gains_ * jacobian;
+  approximation.f = 0.5 * deviation.dot(gains * deviation);
+  approximation.dfdx = jacobian.transpose() * gains * deviation;
+  approximation.dfdxx = jacobian.transpose() * gains * jacobian;
   return approximation;
 }
 

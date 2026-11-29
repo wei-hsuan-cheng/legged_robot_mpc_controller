@@ -71,6 +71,16 @@ ProceduralMpcMotionManager::ProceduralMpcMotionManager(GaitMap gaitMap,
                                   "', which the gait library does not define");
     }
   }
+  if (referenceConfig_.jump.activate) {
+    JumpReference check(referenceConfig_.jump, referenceConfig_.defaultBaseHeight);
+    if (referenceConfig_.postureHeights.empty() ||
+        referenceConfig_.jump.crouchHeight < referenceConfig_.postureHeights.front() ||
+        referenceConfig_.jump.takeoffHeight > referenceConfig_.postureHeights.back() ||
+        referenceConfig_.jump.tuckHeight < referenceConfig_.postureHeights.front() ||
+        referenceConfig_.jump.tuckHeight > referenceConfig_.postureHeights.back()) {
+      throw std::invalid_argument("jump crouch/takeoff/tuck must be covered by the posture table");
+    }
+  }
 }
 
 /******************************************************************************************************/
@@ -97,6 +107,16 @@ void ProceduralMpcMotionManager::setVelocityCommand(const WalkingVelocityCommand
 void ProceduralMpcMotionManager::requestGait(const std::string& gait) {
   std::lock_guard<std::mutex> lock(requestedGaitMutex_);
   requestedGait_ = gait;
+}
+
+void ProceduralMpcMotionManager::cancelJump(scalar_t time) {
+  jumpRequestHeld_ = false;
+  if (!jump_) { return; }
+  jump_.reset();
+  switchedModelReferenceManagerPtr_->setJumpFlightWindow(INFINITY, INFINITY);
+  gaitSchedulePtr_->insertModeSequenceTemplate(gaitMap_.at(restGait_), time, time + 0.5);
+  currentGaitMode_ = 0;
+  currentGaitCommand_ = lastGaitCommand_ = restGait_;
 }
 
 void ProceduralMpcMotionManager::requestVelocityTargetFilterReset(scalar_t initialHeight) {
@@ -185,6 +205,7 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
                                               const vector_t& initState,
                                               const ReferenceManagerInterface& referenceManager) {
   const TargetMode targetMode = getTargetMode();
+  if (targetMode != TargetMode::BaseTwist && jump_) { cancelJump(initTime); }
   switchedModelReferenceManagerPtr_->setBaseTrackingMode(
       targetMode == TargetMode::BasePose ? SwitchedModelReferenceManager::BaseTrackingMode::AbsolutePose
                                          : SwitchedModelReferenceManager::BaseTrackingMode::RelativeTwist);
@@ -241,6 +262,10 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
   {
     std::lock_guard<std::mutex> lock(requestedGaitMutex_);
     requestedGait = requestedGait_;
+  }
+  if (referenceConfig_.jump.activate) {
+    if (runJump(requestedGait, initTime, finalTime, initState)) { return; }
+    if (requestedGait == "jump") { requestedGait.clear(); }
   }
   if (!requestedGait.empty() && gaitMap_.count(requestedGait) == 0) {
     std::cerr << "[ProceduralMpcMotionManager] requested gait '" << requestedGait << "' is not a template; ignored." << std::endl;
@@ -306,6 +331,109 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
 /******************************************************************************************************/
 /******************************************************************************************************/
 /******************************************************************************************************/
+
+bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t initTime,
+                                         scalar_t finalTime, const vector_t& initState) {
+  const bool pressed = request == "jump";
+  const bool rising = pressed && !jumpRequestHeld_;
+  jumpRequestHeld_ = pressed;
+  const auto& robot = *mpcRobotModelPtr_;
+  const auto posture = [this](double h) -> vector_t {
+    const auto& heights = referenceConfig_.postureHeights;
+    const auto& rows = referenceConfig_.postureJointStates;
+    if (h <= heights.front()) { return rows.front(); }
+    const auto upper = std::upper_bound(heights.begin(), heights.end(), h);
+    if (upper == heights.end()) { return rows.back(); }
+    const size_t i = upper - heights.begin();
+    const double a = (h - heights[i-1]) / (heights[i] - heights[i-1]);
+    return (1-a)*rows[i-1] + a*rows[i];
+  };
+  if (jump_ && initTime >= jumpStartTime_ + jump_->duration()) {
+    jump_.reset();
+    switchedModelReferenceManagerPtr_->setJumpFlightWindow(INFINITY, INFINITY);
+    walkingVelocityTarget_.requestFilterReset(referenceConfig_.defaultBaseHeight);
+    std::cout << "[Jump] Recovery complete; returned to wheel balance." << std::endl;
+  }
+  if (rising && !jump_) {
+    const auto pose = robot.getBasePose(initState);
+    const auto velocity = robot.getBaseComVelocity(initState);
+    const auto& swing = *switchedModelReferenceManagerPtr_->getSwingTrajectoryPlanner();
+    const double leftGround = swing.getZpositionConstraint(0, initTime);
+    const double rightGround = swing.getZpositionConstraint(1, initTime);
+    const double supportHeight = 0.5*(leftGround + rightGround);
+    if (std::abs(pose(4)) > 0.12 || std::abs(pose(5)) > 0.12 ||
+        velocity.head<3>().norm() > 0.15 || velocity.tail<3>().norm() > 0.20 ||
+        std::abs(pose(2) - supportHeight - referenceConfig_.defaultBaseHeight) > 0.02 ||
+        std::abs(leftGround - rightGround) > 0.01 ||
+        gaitSchedulePtr_->getCurrentModeSchedule().modeAtTime(initTime) != STANCE ||
+        getTargetMode() != TargetMode::BaseTwist) {
+      std::cout << "[Jump] Rejected: stop upright at nominal height on level supports in base_twist." << std::endl;
+    } else {
+      auto settings = referenceConfig_.jump;
+      vector_t postureState = initState;
+      robot.setJointAngles(postureState, posture(settings.takeoffHeight));
+      const double takeoffOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
+      robot.setJointAngles(postureState, posture(settings.tuckHeight));
+      const double tuckOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
+      // apexRise remains a desired BASE rise even though the flight is planned for the whole-body CoM.
+      settings.apexRise += tuckOffset - takeoffOffset;
+      jump_ = std::make_unique<JumpReference>(settings, referenceConfig_.defaultBaseHeight);
+      jumpAnchor_ = initState;
+      jumpStartTime_ = initTime + 0.10;
+      const double takeoff = jumpStartTime_ + jump_->takeoffTime();
+      const double touchdown = jumpStartTime_ + jump_->touchdownTime();
+      const double end = jumpStartTime_ + jump_->duration();
+      ModeSequenceTemplate sequence({0.0, jump_->takeoffTime(), jump_->touchdownTime(), jump_->duration()},
+                                    {STANCE, FLY, STANCE});
+      gaitSchedulePtr_->insertModeSequenceTemplate(sequence, jumpStartTime_, end - 1e-3);
+      gaitSchedulePtr_->insertModeSequenceTemplate(gaitMap_.at(restGait_), end, end + 0.5);
+      switchedModelReferenceManagerPtr_->setJumpFlightWindow(takeoff, touchdown, jumpStartTime_, end);
+      currentGaitMode_ = 0;
+      currentGaitCommand_ = lastGaitCommand_ = restGait_;
+      requestedGaitActive_ = false;
+      std::cout << "[Jump] start=" << jumpStartTime_ << " takeoff=" << takeoff << " touchdown=" << touchdown
+                << " end=" << end << " nominal takeoff vz=" << jump_->takeoffVelocity << std::endl;
+    }
+  }
+  if (!jump_) { return false; }
+
+  TargetTrajectories targets;
+  vector_t takeoffState = jumpAnchor_;
+  robot.setJointAngles(takeoffState, posture(jump_->settings.takeoffHeight));
+  const double takeoffComOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(takeoffState)(0);
+  // Absolute, repeatable timing. Sampling never reanchors the jump at the current height mid-flight.
+  for (double t = initTime; t <= finalTime + 0.01; t += 0.01) {
+    const double time = std::min(t, finalTime);
+    const double phase = time - jumpStartTime_;
+    const auto s = jump_->sample(phase);
+    vector_t state = jumpAnchor_;
+    auto pose = robot.getBasePose(jumpAnchor_);
+    pose(2) += s.height - jump_->initialHeight;
+    pose(4) = pose(5) = 0.0;
+    robot.setBasePose(state, pose);
+    state.segment<6>(robot.getBaseComVelocityStartindex()).setZero();
+    state(robot.getBaseComVelocityStartindex() + 2) = s.velocity;
+    robot.setJointAngles(state, posture(s.legHeight));
+    const double eps = 1e-4;
+    vector_t input = vector_t::Zero(robot.getInputDim());
+    robot.setJointVelocities(state, input, (posture(jump_->sample(phase+eps).legHeight) -
+                                          posture(jump_->sample(phase-eps).legHeight)) / (2*eps));
+    if (phase >= jump_->takeoffTime() && phase < jump_->touchdownTime()) {
+      // Only the whole-body CoM is ballistic. Tucking changes its offset from the base.
+      // Correct both base height and velocity, so posture tracking does not fight conservation of momentum.
+      const auto offset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(state);
+      pose(2) += takeoffComOffset - offset(0);
+      robot.setBasePose(state, pose);
+      state(robot.getBaseComVelocityStartindex() + 2) -= offset(1);
+    }
+    targets.timeTrajectory.push_back(time);
+    targets.stateTrajectory.push_back(std::move(state));
+    targets.inputTrajectory.push_back(std::move(input));
+    if (time >= finalTime) { break; }
+  }
+  switchedModelReferenceManagerPtr_->setTargetTrajectories(std::move(targets));
+  return true;
+}
 
 void ProceduralMpcMotionManager::runStairClimbing(scalar_t initTime, const vector_t& initState) {
   if (!activeStairClimbingPlan_) {

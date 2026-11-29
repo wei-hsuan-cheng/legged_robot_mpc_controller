@@ -93,7 +93,11 @@ scalar_t BaseMotionTrackingCost::getValue(
   const PreComputation&) const
 {
   const auto linearization = getDeviationLinearization(time, state, target_trajectories);
-  return 0.5 * linearization.deviation.dot(gains_ * linearization.deviation);
+  matrix_t gains = gains_;
+  if (reference_manager_ptr_->hasJumpCosts(time)) {
+    gains(8, 8) = reference_manager_ptr_->getJumpCosts().baseVelocityZ;
+  }
+  return 0.5 * linearization.deviation.dot(gains * linearization.deviation);
 }
 
 ScalarFunctionQuadraticApproximation BaseMotionTrackingCost::getQuadraticApproximation(
@@ -104,13 +108,18 @@ ScalarFunctionQuadraticApproximation BaseMotionTrackingCost::getQuadraticApproxi
 {
   const auto linearization = getDeviationLinearization(time, state, target_trajectories);
 
+  matrix_t gains = gains_;
+  if (reference_manager_ptr_->hasJumpCosts(time)) {
+    gains(8, 8) = reference_manager_ptr_->getJumpCosts().baseVelocityZ;
+  }
+
   ScalarFunctionQuadraticApproximation approximation;
   approximation.f =
-    0.5 * linearization.deviation.dot(gains_ * linearization.deviation);
+    0.5 * linearization.deviation.dot(gains * linearization.deviation);
   approximation.dfdx =
-    linearization.jacobian.transpose() * gains_ * linearization.deviation;
+    linearization.jacobian.transpose() * gains * linearization.deviation;
   approximation.dfdxx =
-    linearization.jacobian.transpose() * gains_ * linearization.jacobian;
+    linearization.jacobian.transpose() * gains * linearization.jacobian;
   return approximation;
 }
 

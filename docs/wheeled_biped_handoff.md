@@ -1706,3 +1706,63 @@ All 361 frames were checked against the exact corresponding source crop: retaine
 README and both website references use 84% image width inside their existing columns, preserving the previous display height and alignment with Upkie and the about-page MPC GIFs without distortion.
 The filename remains `pineapple_gauntlet.gif`, with a new cache-busting query; no raw video is committed.
 
+### Pineapple Dedicated Jump Bring-up (2026-11-29)
+
+The user redirected the task from gauntlet/posture tuning to a natural arm-free Pineapple jump with at least 0.30 m measured rise, ideally 0.40--0.50 m.
+The worktree was clean at this restart; the user's latest walk/trot settings and old posture table were retained rather than replaying prior uncommitted tuning changes.
+No old gauntlet test remained active; four preexisting robot_state_publishers and the user's joint-effort echo were left alone.
+The current baseline jump template (0.50 s stance, 0.25 s flight, 0.30 m swingHeight) survived a 14 s flat run but raised the base only 35--58 mm locally, versus estimated tire clearance of 145--161 mm.
+Its artifact prefix is `/tmp/codex_pineapple_jump/baseline/jump_place` in `ros_jazzy`; the contact/height plot is `jump_place_flight.png`.
+The implementation candidate separates the one-shot jump request from periodic gait selection and adds crouch, thrust, ballistic flight, landing compression and recovery references without changing locomotion costs or physical actuator bounds.
+During dedicated flight only, the ordinary wheel swing vertical equality is disabled; RNEA and zero contact wrenches remain active.
+The trajectory is a soft reference, not an offline torque-feasible TO; closed-loop feasibility and landing remain to be measured.
+Sources, equations and progress are in `docs/pineapple_jump.md`.
+The first Release build passed in about eight minutes, and the standalone jump-reference continuity/finite-difference test passed in the container.
+`one_shot_v1/jump_place` survived: GT base rise 0.29924 m, CoM rise 0.26393 m, simultaneous tire clearance 0.18098 m, physical flight about 0.39 s, max estimated tilt 0.06291 rad, worker near 190 Hz.
+It is not accepted because planned calf torque reached 48 N m, actual hip/wheel torque saturated and calf speed reached 23.46 rad/s against a 6.28 rad/s URDF limit.
+The first replay shows overly extended flight legs; `/tmp/codex_pineapple_jump_sweep.py` tests stronger posture/vertical-velocity tracking and altered impulse timing, with a stronger-barrier ablation, sequentially and without changing the shipped locomotion weights.
+The all-phase stronger-tracking `tuck` trial fell, as did the longer-thrust/deeper-crouch trial; neither is accepted.
+The revised `impulse` trial reached 0.338 m GT base rise / 0.354 m wheel clearance and recovered, but pitched 0.309 rad and saturated motors.
+Its `bounded` ablation (torque mu 1.0, velocity mu 0.3) reached 0.335 m / 0.358 m and recovered with 0.235 rad tilt, but still planned hip torque up to 47.3 N m versus 27 and calf speed up to 24.4 rad/s versus 6.28.
+These are simulator height/landing successes, not full motor-envelope validation; the analysis separates those claims.
+Jump-only objective and barrier scaling are being installed to preserve original locomotion weights; the generic wrapper delegates to OCS2's existing relaxed barrier and scales value/first/second derivatives identically.
+A reference audit found that demanding a ballistic base while also retracting moving leg masses is inconsistent with a ballistic whole-body CoM.
+The next candidate corrects flight base height by the full-model CoM-offset change from takeoff posture, and base vertical velocity by the internal CoM-offset rate; Pinocchio supplies both.
+This avoids fighting the tuck with the height objective, while retaining the same nonlinear full-body inverse-dynamics constraints.
+The CoM-corrected jump with scoped costs (`com_v2`) reached 0.372 m GT base rise and 0.339 m tire clearance, recovered with 0.067 rad tilt, and removed the earlier large pitch transient.
+Torque/velocity barrier ablations, a three-SQP-iteration ablation and earlier takeoff all landed; stronger velocity penalties reduced tire retraction without enforcing the URDF speed limits.
+The 500-times torque barrier (`torque500`) kept sampled planned torque within all joint bounds while giving 0.377 m base rise, 0.297 m simultaneous wheel clearance and 0.063 rad GT tilt.
+The current repeated candidate uses that torque barrier and a 0.36 m rather than 0.35 m requested rise, to add clearance margin; no ordinary locomotion weights, actuator limits, low-level gains or stand-up plans changed.
+The 0.45 m candidate with torque scale 100 fell after a 0.438 m rise; it is rejected, not a demonstrated 0.40--0.50 m stable jump.
+Important remaining limit: measured calf speeds are about 20--29 rad/s against URDF 6.28 rad/s, so even stable torque-limited simulator jumps are not full real-motor-envelope acceptance.
+The score now reports height/landing success separately from torque-plan and speed-bound acceptance, rather than labeling a height-only pass fully accepted.
+All nine native regressions passed, including CoM-offset velocity finite differences, jump tracking gradients and penalty derivative consistency; sourced Python tests passed 164 with 17 skips, and the teleop profile tests passed 12.
+The teleop profile recognizes `reference.jump.activate` without needing a periodic jump template; old template-based robots retain the same button behavior.
+
+### Selected Jump Simulator Checkpoint
+
+The selected `pineapple` configuration is `reference.jump.apexRise: 0.36`, crouch 0.22 m, takeoff 0.40 m, tuck 0.25 m, durations 0.50/0.17/0.30/0.60 s for crouch/thrust/landing/recovery.
+The jump-only objective uses vertical-velocity weight 50, posture weights `[50,30,10,0,50,30,10,0]`, torque barrier factor 500 and velocity barrier factor 3.
+`jump` is removed from this robot's periodic template names and ladder, but the existing gait-command topic value requests the one-shot maneuver for joystick compatibility.
+Three independent estimated-state flat runs passed height/landing and planned/applied torque checks: GT base rise 0.38838/0.38912/0.39987 m, simultaneous wheel clearance 0.30758/0.31383/0.31166 m, physical flight 0.48/0.48/0.49 s and maximum GT tilt 0.06262/0.07367/0.05937 rad.
+Maximum planned torque fractions were 0.9583/0.9499/0.9641; all sampled applied efforts stayed within the unchanged actuator bounds.
+This is NOT full-envelope acceptance: speed ratios were 4.97/4.52/4.86 times URDF bounds, and near-term nonlinear equality SSE peaked around 1.9e4--2.4e4 with dynamics SSE up to 289 during transitions.
+MPC advance p95 was 2.51--3.09 ms; worker windows were roughly 168--190 Hz against the 200 Hz request with 100 Hz diagnostics enabled.
+Artifact directory: `/tmp/codex_pineapple_jump/repeat36` in `ros_jazzy`; checked-in figure/report: `docs/assets/pineapple_jump_performance.png` and `pineapple_jump_validation.json`.
+The real teleop adapter driven by synthetic Joy stood using Square, made exactly three held/rearmed Triangle jumps, then sat back to idle using Square (`/tmp/codex_pineapple_jump/buttons.*`, PASS).
+Those three jumps rose 0.3980/0.3942/0.3970 m with maximum GT tilt 0.1309/0.1062/0.1491 rad; holding Triangle for six seconds did not repeat the first jump.
+Ordinary locomotion regressions passed 3/3: trot-drive, agile forward/reverse/yaw/height commands and 60 N pushes (`/tmp/codex_pineapple_jump/regression`).
+Final start guards require rest, upright attitude, nominal height within 2 cm, support heights within 1 cm, double support and base_twist; a rejected press must be released before retry.
+After the last guard-only rebuild, the stationary jump passed and a moving request was rejected while 0.3 m/s driving continued balanced (`final_guards`).
+Visual replay was inspected at crouch, apex, landing compression and recovered stance; the ignored Mac video is `demo_videos/pineapple_vertical_jump_test.mp4`.
+No robot description, physics, posture table, stand-up/sit-down trajectory, ordinary Q/Qf, low-level gains, estimator, OCS2 stack or Turbo code changed.
+Only the shared teleop Python profile/test/docs changed outside this repository, to discover a dedicated jump without a gait template; both packages were built.
+No commit or push was requested or performed.
+
+Remaining work before stronger claims: enforce/verify the true motor torque-speed envelope, reduce one-iteration SQP takeoff/landing defects, add contact-timing/impact robustness, then perturbation and non-flat landing tests.
+Do not claim a stable 0.45 m jump or hardware readiness; the single 0.45 m request fell despite reaching 0.438 m base rise.
+The user can test this simulator checkpoint with the launch and Triangle/topic commands in `docs/pineapple_jump.md`; only Pineapple is enabled by default.
+The nonnominal-height guard was additionally tested at a 0.28 m command: it rejected the jump and stayed balanced (`/tmp/codex_pineapple_jump/low_height_guard.*`).
+The final Release build of both packages and all nine native tests passed; Python syntax checks for the two new test/analysis scripts passed.
+All task-owned simulator, test and teleop processes were stopped before returning the checkpoint; the user's preexisting publishers and joint-state echo were not stopped.
+

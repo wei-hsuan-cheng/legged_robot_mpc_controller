@@ -41,11 +41,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <legged_robot_mpc_controller/mpc/common/model/ModelSettings.h>
 #include <legged_robot_mpc_controller/mpc/common/model/Types.h>
 #include "legged_robot_mpc_controller/mpc/common/model/MpcRobotModelBase.h"
+#include "legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h"
 
 namespace ocs2::humanoid {
 
 /** Reference / command generation settings, filled from ROS 2 parameters (generate_parameter_library). */
 struct ReferenceConfig {
+  JumpReference::Settings jump;
   scalar_t targetDisplacementVelocity{0.5};
   scalar_t targetRotationVelocity{0.5};
   scalar_t maxDisplacementVelocityX{2.0};

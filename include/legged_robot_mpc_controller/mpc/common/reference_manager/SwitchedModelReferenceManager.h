@@ -30,6 +30,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #pragma once
 
+#include <limits>
+
 #include <ocs2_core/thread_support/BufferedValue.h>
 #include <ocs2_core/thread_support/Synchronized.h>
 #include <ocs2_oc/synchronized_module/ReferenceManager.h>
@@ -50,6 +52,18 @@ namespace ocs2::humanoid {
 class SwitchedModelReferenceManager : public ReferenceManager {
  public:
   enum class BaseTrackingMode { RelativeTwist, AbsolutePose };
+
+  // Solver-thread-owned window: ballistic flight frees the wheels' vertical swing equalities.
+  void setJumpFlightWindow(scalar_t takeoff, scalar_t touchdown,
+                          scalar_t start = INFINITY, scalar_t end = INFINITY) {
+    jumpTakeoff_ = takeoff; jumpTouchdown_ = touchdown; jumpStart_ = start; jumpEnd_ = end;
+  }
+  bool isJumpFlight(scalar_t time) const { return time >= jumpTakeoff_ && time < jumpTouchdown_; }
+  bool hasJumpCosts(scalar_t time) const { return jumpCosts_.activate && time >= jumpStart_ && time < jumpEnd_; }
+  void setJumpCosts(JumpReference::Costs costs) { jumpCosts_ = std::move(costs); }
+  const JumpReference::Costs& getJumpCosts() const { return jumpCosts_; }
+  /** Whole-body CoM offset from the base and its internal-motion vertical rate, on the solver thread. */
+  vector2_t getCenterOfMassOffsetAndRate(const vector_t& state);
 
   SwitchedModelReferenceManager(std::shared_ptr<GaitSchedule> gaitSchedulePtr,
                                 std::shared_ptr<SwingTrajectoryPlanner> swingTrajectoryPtr,
@@ -315,6 +329,11 @@ scalar_t maxOffset = 0.6;
                           scalar_t time) const;
 
  protected:
+  scalar_t jumpTakeoff_ = std::numeric_limits<scalar_t>::infinity();
+  scalar_t jumpTouchdown_ = std::numeric_limits<scalar_t>::infinity();
+  scalar_t jumpStart_ = std::numeric_limits<scalar_t>::infinity();
+  scalar_t jumpEnd_ = std::numeric_limits<scalar_t>::infinity();
+  JumpReference::Costs jumpCosts_;
   virtual void modifyReferences(scalar_t initTime,
                                 scalar_t finalTime,
                                 const vector_t& initState,

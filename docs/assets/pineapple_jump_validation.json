@@ -1,0 +1,345 @@
+{
+  "robot": "pineapple",
+  "floating_base_source": "state_estimator",
+  "estimator": "humanoid_linear_kf",
+  "scene": "flat",
+  "requested_mpc_hz": 200,
+  "mrt_hz": 1000,
+  "jump_reference": {
+    "activate": true,
+    "apexRise": 0.36,
+    "crouchHeight": 0.22,
+    "takeoffHeight": 0.4,
+    "tuckHeight": 0.25,
+    "crouchDuration": 0.5,
+    "thrustDuration": 0.17,
+    "landingDuration": 0.3,
+    "recoveryDuration": 0.6
+  },
+  "jump_costs": {
+    "activate": true,
+    "baseVelocityZ": 50.0,
+    "jointPositions": [
+      50.0,
+      30.0,
+      10.0,
+      0.0,
+      50.0,
+      30.0,
+      10.0,
+      0.0
+    ],
+    "torqueBarrierScale": 500.0,
+    "velocityBarrierScale": 3.0
+  },
+  "independent_runs": [
+    {
+      "prefix": "/tmp/codex_pineapple_jump/repeat36/jump_place",
+      "verdict": "SUCCESS",
+      "jumps": [
+        {
+          "start": 8.951,
+          "takeoff": 9.621,
+          "touchdown": 10.171,
+          "end": 11.071,
+          "baseline_z_m": 0.3609540655054499,
+          "base_rise_m": 0.38837982190310566,
+          "com_rise_m": 0.3658490196766067,
+          "simultaneous_wheel_clearance_m": 0.3075756477266579,
+          "longest_sampled_flight_s": 0.47999999999999865,
+          "max_estimated_tilt_rad": 0.06283425167452329,
+          "max_gt_tilt_rad": 0.0626226784348818,
+          "stable_after_recovery": true,
+          "motors": {
+            "R_hip_joint": {
+              "measured_peak_Nm": 22.758352464499616,
+              "planned_peak_Nm": 19.141645324725243,
+              "measured_peak_rad_s": 3.714720395214325,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "R_thigh_joint": {
+              "measured_peak_Nm": 10.367146969182908,
+              "planned_peak_Nm": 10.962451707166796,
+              "measured_peak_rad_s": 15.347539613484624,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "R_calf_joint": {
+              "measured_peak_Nm": 35.20046098612965,
+              "planned_peak_Nm": 38.3319298020095,
+              "measured_peak_rad_s": 31.094551585578532,
+              "effort_limit_Nm": 40.0,
+              "velocity_limit_rad_s": 6.28
+            },
+            "R_wheel_joint": {
+              "measured_peak_Nm": 9.465773419930324,
+              "planned_peak_Nm": 8.969783368274463,
+              "measured_peak_rad_s": 33.85336384027083,
+              "effort_limit_Nm": 11.0,
+              "velocity_limit_rad_s": 60.0
+            },
+            "L_hip_joint": {
+              "measured_peak_Nm": 23.03943635898385,
+              "planned_peak_Nm": 19.40795522897786,
+              "measured_peak_rad_s": 3.6758668021927052,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "L_thigh_joint": {
+              "measured_peak_Nm": 10.80010684170453,
+              "planned_peak_Nm": 11.389133359787818,
+              "measured_peak_rad_s": 15.38844203034585,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "L_calf_joint": {
+              "measured_peak_Nm": 35.29500612271607,
+              "planned_peak_Nm": 38.24214283617312,
+              "measured_peak_rad_s": 31.204608672594738,
+              "effort_limit_Nm": 40.0,
+              "velocity_limit_rad_s": 6.28
+            },
+            "L_wheel_joint": {
+              "measured_peak_Nm": 8.712923111837705,
+              "planned_peak_Nm": 9.073038629009421,
+              "measured_peak_rad_s": 34.054002671024755,
+              "effort_limit_Nm": 11.0,
+              "velocity_limit_rad_s": 60.0
+            }
+          },
+          "height_and_landing_pass": true,
+          "applied_effort_within_limits": true,
+          "planned_effort_within_limits": true,
+          "speed_within_urdf_limits": false,
+          "accepted": false,
+          "advance_ms": {
+            "max": 5.230542,
+            "p95": 2.5109709
+          },
+          "eq_sse": {
+            "max": 1337.5083926140915,
+            "p95": 470.124796185913
+          },
+          "eq_sse_near": {
+            "max": 18757.379407592816,
+            "p95": 307.9036693364164
+          },
+          "dyn_sse": {
+            "max": 289.093513531527,
+            "p95": 2.7570600535620873
+          }
+        }
+      ],
+      "note": "GT geometry replay is sampled/asynchronous; force and effort peaks are sampled at diagnostic rate."
+    },
+    {
+      "prefix": "/tmp/codex_pineapple_jump/repeat36/jump_place_r2",
+      "verdict": "SUCCESS",
+      "jumps": [
+        {
+          "start": 8.953,
+          "takeoff": 9.623,
+          "touchdown": 10.173,
+          "end": 11.073,
+          "baseline_z_m": 0.36094903288897334,
+          "base_rise_m": 0.38911956134550013,
+          "com_rise_m": 0.3700521469216362,
+          "simultaneous_wheel_clearance_m": 0.31383170408130545,
+          "longest_sampled_flight_s": 0.47999999999999865,
+          "max_estimated_tilt_rad": 0.0669481111288519,
+          "max_gt_tilt_rad": 0.07367314992048035,
+          "stable_after_recovery": true,
+          "motors": {
+            "R_hip_joint": {
+              "measured_peak_Nm": 23.417781429068157,
+              "planned_peak_Nm": 19.527813594830082,
+              "measured_peak_rad_s": 6.804567819128901,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "R_thigh_joint": {
+              "measured_peak_Nm": 5.85977472859692,
+              "planned_peak_Nm": 5.848778125410189,
+              "measured_peak_rad_s": 13.022252713812275,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "R_calf_joint": {
+              "measured_peak_Nm": 35.62075060206999,
+              "planned_peak_Nm": 37.88074069867139,
+              "measured_peak_rad_s": 28.055365195843876,
+              "effort_limit_Nm": 40.0,
+              "velocity_limit_rad_s": 6.28
+            },
+            "R_wheel_joint": {
+              "measured_peak_Nm": 6.792748998361175,
+              "planned_peak_Nm": 7.896567168566141,
+              "measured_peak_rad_s": 31.954688710287353,
+              "effort_limit_Nm": 11.0,
+              "velocity_limit_rad_s": 60.0
+            },
+            "L_hip_joint": {
+              "measured_peak_Nm": 25.236459803861496,
+              "planned_peak_Nm": 21.267917202995847,
+              "measured_peak_rad_s": 3.7176324862363765,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "L_thigh_joint": {
+              "measured_peak_Nm": 3.894110113317189,
+              "planned_peak_Nm": 4.228474637608029,
+              "measured_peak_rad_s": 13.115410635119563,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "L_calf_joint": {
+              "measured_peak_Nm": 35.910790465084794,
+              "planned_peak_Nm": 37.99798492964653,
+              "measured_peak_rad_s": 28.4029128763551,
+              "effort_limit_Nm": 40.0,
+              "velocity_limit_rad_s": 6.28
+            },
+            "L_wheel_joint": {
+              "measured_peak_Nm": 9.58026248278942,
+              "planned_peak_Nm": 8.004039512241029,
+              "measured_peak_rad_s": 32.36949132898478,
+              "effort_limit_Nm": 11.0,
+              "velocity_limit_rad_s": 60.0
+            }
+          },
+          "height_and_landing_pass": true,
+          "applied_effort_within_limits": true,
+          "planned_effort_within_limits": true,
+          "speed_within_urdf_limits": false,
+          "accepted": false,
+          "advance_ms": {
+            "max": 3.484333,
+            "p95": 2.5206857499999997
+          },
+          "eq_sse": {
+            "max": 1732.885886889882,
+            "p95": 483.05215433249685
+          },
+          "eq_sse_near": {
+            "max": 20833.213800288027,
+            "p95": 819.3888234539969
+          },
+          "dyn_sse": {
+            "max": 140.50899887532552,
+            "p95": 4.302712232840698
+          }
+        }
+      ],
+      "note": "GT geometry replay is sampled/asynchronous; force and effort peaks are sampled at diagnostic rate."
+    },
+    {
+      "prefix": "/tmp/codex_pineapple_jump/repeat36/jump_place_r3",
+      "verdict": "SUCCESS",
+      "jumps": [
+        {
+          "start": 8.954,
+          "takeoff": 9.624,
+          "touchdown": 10.174,
+          "end": 11.074,
+          "baseline_z_m": 0.36096116290282343,
+          "base_rise_m": 0.3998655588966581,
+          "com_rise_m": 0.3755172716760375,
+          "simultaneous_wheel_clearance_m": 0.3116557783328413,
+          "longest_sampled_flight_s": 0.48999999999999844,
+          "max_estimated_tilt_rad": 0.059153278171956494,
+          "max_gt_tilt_rad": 0.05937397359858922,
+          "stable_after_recovery": true,
+          "motors": {
+            "R_hip_joint": {
+              "measured_peak_Nm": 23.267900676090374,
+              "planned_peak_Nm": 21.46492881793599,
+              "measured_peak_rad_s": 3.968007139332774,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "R_thigh_joint": {
+              "measured_peak_Nm": 14.99824175415587,
+              "planned_peak_Nm": 14.757570260742218,
+              "measured_peak_rad_s": 15.383754371104875,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "R_calf_joint": {
+              "measured_peak_Nm": 35.93088016144952,
+              "planned_peak_Nm": 38.56244515000535,
+              "measured_peak_rad_s": 30.508560929079955,
+              "effort_limit_Nm": 40.0,
+              "velocity_limit_rad_s": 6.28
+            },
+            "R_wheel_joint": {
+              "measured_peak_Nm": 6.246678827426543,
+              "planned_peak_Nm": 8.560172468927632,
+              "measured_peak_rad_s": 34.05111288877458,
+              "effort_limit_Nm": 11.0,
+              "velocity_limit_rad_s": 60.0
+            },
+            "L_hip_joint": {
+              "measured_peak_Nm": 23.436160703974856,
+              "planned_peak_Nm": 21.753290190284226,
+              "measured_peak_rad_s": 5.252061299319436,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "L_thigh_joint": {
+              "measured_peak_Nm": 14.72475537398239,
+              "planned_peak_Nm": 14.33925443219145,
+              "measured_peak_rad_s": 15.021970261310116,
+              "effort_limit_Nm": 27.0,
+              "velocity_limit_rad_s": 5.5
+            },
+            "L_calf_joint": {
+              "measured_peak_Nm": 36.103572439223306,
+              "planned_peak_Nm": 38.46252933150137,
+              "measured_peak_rad_s": 29.44546863564348,
+              "effort_limit_Nm": 40.0,
+              "velocity_limit_rad_s": 6.28
+            },
+            "L_wheel_joint": {
+              "measured_peak_Nm": 6.969260527136446,
+              "planned_peak_Nm": 8.501665471280567,
+              "measured_peak_rad_s": 34.04497785661302,
+              "effort_limit_Nm": 11.0,
+              "velocity_limit_rad_s": 60.0
+            }
+          },
+          "height_and_landing_pass": true,
+          "applied_effort_within_limits": true,
+          "planned_effort_within_limits": true,
+          "speed_within_urdf_limits": false,
+          "accepted": false,
+          "advance_ms": {
+            "max": 5.571375,
+            "p95": 3.086379499999999
+          },
+          "eq_sse": {
+            "max": 1636.4141760539665,
+            "p95": 603.5647369315054
+          },
+          "eq_sse_near": {
+            "max": 24374.385448177272,
+            "p95": 317.1991006224573
+          },
+          "dyn_sse": {
+            "max": 10.099646508385462,
+            "p95": 1.461365220048201
+          }
+        }
+      ],
+      "note": "GT geometry replay is sampled/asynchronous; force and effort peaks are sampled at diagnostic rate."
+    }
+  ],
+  "height_and_landing_passes": 3,
+  "full_envelope_accepted": false,
+  "limitations": [
+    "URDF joint speed bounds exceeded; no hardware acceptance",
+    "Nonlinear RTI transition defects remain large",
+    "Sampled diagnostics do not guarantee physics-rate extrema",
+    "No stable 0.45 m-request result accepted"
+  ]
+}

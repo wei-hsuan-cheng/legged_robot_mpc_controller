@@ -58,6 +58,18 @@ contact_flag_t SwitchedModelReferenceManager::getContactFlags(scalar_t time) con
   return modeNumber2StanceLeg(this->getModeSchedule().modeAtTime(time));
 }
 
+vector2_t SwitchedModelReferenceManager::getCenterOfMassOffsetAndRate(const vector_t& state) {
+  const auto q = mpcRobotModelPtr_->getGeneralizedCoordinates(state);
+  vector_t v = vector_t::Zero(pinocchioInterface_.getModel().nv);
+  v.head<6>() = mpcRobotModelPtr_->getBaseComVelocity(state);
+  v.tail(mpcRobotModelPtr_->getJointDim()) =
+      mpcRobotModelPtr_->getJointVelocities(state, vector_t::Zero(mpcRobotModelPtr_->getInputDim()));
+  auto& data = pinocchioInterface_.getData();
+  pinocchio::centerOfMass(pinocchioInterface_.getModel(), data, q, v);
+  return {data.com[0](2) - mpcRobotModelPtr_->getBasePose(state)(2),
+          data.vcom[0](2) - mpcRobotModelPtr_->getBaseComVelocity(state)(2)};
+}
+
 /******************************************************************************************************/
 /******************************************************************************************************/
 /******************************************************************************************************/

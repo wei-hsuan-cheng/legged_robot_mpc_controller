@@ -61,6 +61,7 @@ class WbIdMpcInterface final : public RobotInterface {
   };
 
   struct Config {
+    JumpReference::Costs jumpCosts;
     std::string urdfFile;
     bool verbose = false;
 

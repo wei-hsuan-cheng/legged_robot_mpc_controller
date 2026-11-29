@@ -46,6 +46,14 @@ ocs2::humanoid::WbIdMpcInterface::Config buildWholeBodyInverseDynamicsMpcConfig(
   ocs2::humanoid::WbIdMpcInterface::Config config;
   config.urdfFile = params.paths.urdfFile;
   config.verbose = p.interface.verbose;
+  config.jumpCosts.activate = p.reference.jump.activate && p.costs.jump.activate;
+  config.jumpCosts.baseVelocityZ = p.costs.jump.baseVelocityZ;
+  config.jumpCosts.jointPositions = p.costs.jump.jointPositions;
+  config.jumpCosts.torqueBarrierScale = p.costs.jump.torqueBarrierScale;
+  config.jumpCosts.velocityBarrierScale = p.costs.jump.velocityBarrierScale;
+  if (config.jumpCosts.activate) {
+    checkJointArraySize(config.jumpCosts.jointPositions, numJoints, "costs.jump.jointPositions");
+  }
 
   // --- model settings ---
   auto& model = config.modelParams;
