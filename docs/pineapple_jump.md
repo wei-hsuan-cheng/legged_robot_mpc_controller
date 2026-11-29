@@ -95,6 +95,7 @@ The controller refuses settings whose flight leg height $z_d-c$, landing or touc
 | `crouchDuration`, `thrustDuration` | | 0.50 s, 0.15 s |
 | `landingDuration`, `recoveryDuration` | | 0.30 s, 0.60 s |
 | `tuckHeight` | tuck-mode leg height only | unused |
+| `maxStartSpeed`, `maxStartYawRate` | largest forward speed and yaw rate a jump starts from and carries ([moving](#jumping-while-moving)) | 1.0 m/s, 1.5 rad/s (defaults 0.15, 0.20) |
 | `maxGroundHeightDifference` | largest tire ground height difference a jump starts from; each leg then takes its own posture row ([uneven ground](#uneven-ground-and-ramps)) | 0.12 m (default 0.01) |
 
 These are soft state references, not additional hard height equalities.
@@ -200,8 +201,10 @@ To return to it, set `footClearance` to 0 and restore those values.
 
 | Part | Code |
 | --- | --- |
-| Quintic/ballistic phase reference, tire clearance profile | [JumpReference.h](../include/legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h) |
-| One-shot request, guards, per-leg ground offsets, contact schedule and CoM-corrected targets | [ProceduralMpcMotionManager.cpp](../src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp) |
+| Quintic/ballistic phase reference, tire clearance profile, start and end heights | [JumpReference.h](../include/legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h) |
+| One-shot request, wait and start conditions, per-leg ground offsets, carried speed and yaw rate, contact schedule and CoM-corrected targets | [ProceduralMpcMotionManager.cpp](../src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp) |
+| Driving reference bound while a jump waits, hand-off at its end | [WalkingVelocityTarget.cpp](../src/mpc/common/target/WalkingVelocityTarget.cpp) (`setTwistBound`, `resetFilterTo`) |
+| No estimator correction in flight | `legged_robot_state_estimator` (`wheel.flightPredictOnly`), set in [ros2_controllers.yaml](../config/pineapple/ros2_controllers.yaml) |
 | Pinocchio CoM offset/rate and jump windows | [SwitchedModelReferenceManager.cpp](../src/mpc/common/reference_manager/SwitchedModelReferenceManager.cpp) |
 | Jump-only tracking | [BaseMotionTrackingCost.cpp](../src/mpc/common/cost/BaseMotionTrackingCost.cpp), [JointTrackingCost.cpp](../src/mpc/common/cost/JointTrackingCost.cpp) |
 | All-joint jump posture term | [WbIdMpcInterface.cpp](../src/mpc/wb_id/WbIdMpcInterface.cpp) |
@@ -209,6 +212,7 @@ To return to it, set `footClearance` to 0 and restore those values.
 | Free vertical wheel motion only during dedicated flight | [WbIdWheelContactConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp) |
 | Reference unit tests | [jump_reference_test.cpp](../tests/jump_reference_test.cpp) |
 | Terrain cases, operator hold | [pineapple_suite.py](../tests/tuning/pineapple_suite.py) (`jump_split`, `jump_ramp`), [wb_id_walk_test.py](../tests/wb_id_walk_test.py) (fifth element 2) |
+| Moving cases | [pineapple_suite.py](../tests/tuning/pineapple_suite.py) (`moving_jump`, `jump_move_*`) |
 
 No auto-generated constraint expression changes, so changing jump reference/weight parameters does not require regenerating CppAD libraries.
 
@@ -257,6 +261,55 @@ The applied wheel torque reaches its limit at touchdown in 6 of the 8 terrain ju
 No terrain jump meets the flat-ground `clearance_ge_0.28` check; all others pass except that torque check in the one split jump.
 Videos: `CASE=jump_split tests/pineapple_jump_video.sh record pineapple_jump_split`, then `render` (`--no-text` for the clean one); likewise `jump_ramp`.
 
+Rerun after the moving-start change below (two jumps each): with one tire raised the clearance is 0.265--0.270 m, and on the ramp 0.219--0.230 m with a 0.16--0.18 m slide.
+Two things changed: the estimator no longer corrects in flight, and the jump now carries the operator hold's small uphill speed (0.08 m/s), so it no longer stops against the slope.
+The applied wheel torque stayed below its limit (0.91--0.99).
+
+## Jumping While Moving
+
+Triangle (or a `jump` request) now works while driving forward or backward, turning, stepping sideways or at any commanded height (2026-11-29).
+Before, the guard refused any jump unless the robot stood still at 0.36 m, and the reference held the start pose, braking a moving robot.
+The jump now carries the driving command; the equations are in Section 7.6 of the [formulation](wheeled_biped_whole_body_inverse_dynamics_mpc.md#76-one-shot-jump-pineapple) (Trigger, Height reference, State and input reference).
+
+- **Speed and turn.** In `base_twist` the base cost tracks velocity and yaw rate, not position or heading. The jump reference carries the commanded forward speed $v$ and yaw rate $\omega$, bounded by `maxStartSpeed` $\bar v$ (1.0 m/s, the joystick's maximum) and `maxStartYawRate` $\bar\omega$ (1.5 rad/s): $x_d$ has the velocity $(v\cos\psi, v\sin\psi)$ and the yaw rate $\omega$ with $\psi(t)=\psi_i+\omega(t-t_i)$ from the current heading. On the ground it follows the stick; in flight nothing changes the horizontal momentum, so the reference keeps the values at takeoff. No sideways speed: the tires cannot roll sideways.
+- **Height.** The crouch starts where the base is 0.1 s after the request, at its vertical speed: $Q(\tau;T_c,z_s,v_s,0,z_c,0,0)$, $z_s=h+0.1v_s$. The recovery ends at the commanded height at the request, $z_e$. The flight is the same at any start: apex, takeoff speed and touchdown are designed from the nominal 0.36 m. Any height works whose jump keeps every leg posture inside the posture table, which is the whole commanded 0.25--0.44 m. A first version also required the height within 0.11 m of 0.36 m, which ended exactly at 0.25 m: driving at the lowest height, where the base sags about 5 mm, a press waited until the height crept back.
+- **Waiting.** A request the robot cannot start yet waits up to 3 s. Meanwhile the driving reference is bounded to what a jump can carry, ramping there under the usual command rate limits: no sideways speed (a `vy` command's `trot` winds down to `wheel_drive` through the ordinary gait ladder), and the forward speed and yaw rate within the start limits. The jump starts at the first solve that meets the conditions; after 3 s it is rejected, and the log names the failing one. A press during a jump is still ignored.
+- **Hand-off.** At the end the driving command filter restarts at the carried speed and yaw rate and the jump's end height, then ramps to the stick under the usual rate limits (sideways from zero, stepping up to `trot` again).
+- **Uneven ground only at rest.** Moving (above 0.15 m/s or 0.2 rad/s) the tires land elsewhere than they took off, so the per-leg ground offsets would be wrong: the tire grounds must then be within 0.01 m.
+- **Estimator.** The first runs at 0.5 m/s showed the forward-speed estimate falling from 0.50 to 0.06 m/s over the flight (GT 0.45), and the height estimate off by up to 7 cm. An airborne tire spins freely and is above its ground, and the linear KF kept its tread and height rows, only with inflated noise. After touchdown the MPC saw 0.1 m/s against 0.5 m/s and accelerated: the robot surged to 1.0 m/s with the wheel torque at its limit. `humanoid_linear_kf.wheel.flightPredictOnly` (new, on for Pineapple) skips the correction while no tire is scheduled on the ground. The estimate then follows GT through the flight, the surge drops to 0.77 m/s and the wheel torque to 0.80--0.87. The in-place jump is unchanged within run-to-run spread.
+
+Each case runs the jump requests once on the shipped configuration, ground truth for scoring only. In flight $v$ and $\omega$ are GT medians, against the carried values in brackets. Torque is the peak over each jump's own window, planned / applied as a fraction of the limit:
+
+| Case | Command | Jumps | Waited | $v$ in flight [m/s] | $\omega$ in flight [rad/s] | Clearance [m] | Base rise [m] | Tilt [rad] | Torque | Joint speed / limit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `jump_place` | rest | 1 | 0 | 0.01 | 0.00 | 0.290 | 0.126 | 0.140 | 0.90 / 0.86 | 2.53 |
+| `jump_drive` | 0.3 m/s | 1 | 0 | 0.28 (0.30) | 0.0 | 0.280 | 0.122 | 0.100 | 0.86 / 0.89 | 2.59 |
+| `jump_move_05` | 0.5 m/s | 2 | 0 | 0.47--0.48 (0.50) | 0.0 | 0.286--0.292 | 0.125--0.133 | 0.131--0.148 | 0.88 / 0.87 | 2.49--2.50 |
+| `jump_move_10` | 1.0 m/s | 2 | 0 | 0.98--1.00 (1.00) | 0.0 | 0.280--0.291 | 0.120--0.129 | 0.109--0.149 | 0.88 / 0.81 | 2.44 |
+| `jump_move_back` | -0.5 m/s | 2 | 0 | -0.47 (-0.50) | 0.0 | 0.291--0.303 | 0.128--0.141 | 0.115--0.133 | 0.97 / 0.85 | 2.36--2.56 |
+| `jump_turn` | 1.0 rad/s | 1 | 0 | 0.01 | 0.94 (1.00) | 0.286 | 0.123 | 0.103 | 0.85 / 0.80 | 2.64 |
+| `jump_move_turn` | 1.5 rad/s | 2 | 0 | 0.00 | 1.43--1.44 (1.50) | 0.290--0.301 | 0.127--0.139 | 0.110--0.138 | 0.88 / 0.84 | 2.46--2.65 |
+| `jump_move_arc` | 0.6 m/s, 1.0 rad/s | 2 | 0 | 0.56--0.57 (0.60) | 0.96--0.98 (1.00) | 0.290--0.294 | 0.127--0.139 | 0.139--0.160 | 0.90 / 0.83 | 2.39--2.53 |
+| `jump_move_height` | 0.28 m, 0.42 m, 0.42 to 0.30 m | 3 | 0 | 0.00 | 0.00 | 0.285--0.309 | 0.204, 0.083, 0.108 above each start | 0.113--0.186 | 1.12 / 0.83 | 2.42--2.68 |
+| `jump_move_low` | 0.25 m (lowest), standing, then 0.5 m/s | 3 | 0 | 0.00, 0.45, 0.44 (0.50) | 0.00 | 0.282--0.303 | 0.231--0.269 above each start | 0.092--0.192 | 0.96 / 0.93 | 2.59--2.67 |
+| `jump_move_strafe` | vy 0.2 m/s | 2 | 0.69--0.77 s | -0.01 | 0.00--0.02 | 0.299--0.304 | 0.126 | 0.103--0.122 | 0.92 / 0.82 | 2.72--2.74 |
+| `jump_move_mixed` | 0.8 m/s 0.8 rad/s at 0.40 m; -0.6 m/s -1.0 rad/s at 0.30 m; 0.3 m/s with vy 0.15 | 3 | 0, 0, 0.30 s | 0.78, -0.57, 0.28 | 0.70, -0.86, -0.01 | 0.288--0.299 | 0.085--0.199 | 0.118--0.145 | 0.91 / 1.00 | 2.47--2.73 |
+| `gait_switch` | trotting at 0.5 m/s | 1 | 0.40 s | 0.48 (0.50) | -0.01 | 0.299 | 0.129 | 0.146 | 0.85 / 0.83 | 2.57 |
+| `jump_move_spin` | 3.0 rad/s, above the limit | 2 | 0.16--0.17 s | 0.00 | 1.41--1.44 (1.50) | 0.290--0.306 | 0.127--0.143 | 0.114--0.135 | 0.84 / 0.82 | 2.56--2.65 |
+
+- Every jump started and landed, and the robot kept its balance.
+- In flight the robot kept 0.88--1.00 of the carried speed (the least at the lowest height) and 0.86--0.98 of the carried yaw rate. The mixed case's first jump turned at 0.70 rad/s for a 0.80 command because the robot was already turning at only 0.67 before the request (yaw-rate tracking at 0.8 m/s). In its second jump the yaw rate fell from -0.97 to -0.86 rad/s in flight.
+- The spin at 3.0 rad/s slows to the 1.5 rad/s limit in 0.16--0.17 s (the yaw acceleration limit), jumps, and spins back up to 2.95 rad/s after.
+- Clearance is that of the in-place jump; the start height changes only the base rise above the start.
+- The 1.12 planned torque is one 5 ms sample at the takeoff switch of the jump started during the height change, with 0.79 applied; in-place jumps peak at 0.82--0.97 at the same switch.
+- The mixed case's 1.00 applied torque is both wheels for 16 ms after the touchdown of the backward turning jump (-0.6 m/s, -1.0 rad/s), with about 0 planned: the wheel servo meeting a wheel that spun freely in the air (touchdown slip, not modelled). The same jump reached 0.85 in an earlier run.
+- Strafing and trotting plan up to 1.3--1.6 times the hip and calf torque limits at their steps, before the request and after the jump. Plain strafing without a jump (`vy_left`) does the same (1.32 at the hip), so it belongs to the stepping gait, not the jump.
+- In the 0.3 s after touchdown the forward speed swings by about +-0.3 m/s around the command (0.30--0.79 m/s at 0.5 m/s, 0.77--1.29 m/s at 1.0 m/s), as the in-place jump does around zero (-0.16 to +0.30 m/s): the landing's balance recovery.
+- Regressions after the change: `agile`, `trot_drive` and `push_x60` succeed, and so do the terrain jumps (above). The joystick cycle passed 4 of 5 runs; one sat-down FAULT ("could not reach its balanced crouch", GT height 0.303 m against the 0.30 m target), as in 1 of 3 runs before the change. That check compares the *estimated* base height with 0.30 m within 1 cm; why the estimate misses it intermittently after jumps is open.
+- Torque in the table is the peak over each jump's window, from the request to 0.3 s after the end. The strafing and mixed rows come from a rerun after the wait bound was moved before the command filter (it ramps under the rate limits now; first it switched at once, which turned a 3.0 rad/s spin to 1.5 within 0.08 s).
+
+Run the moving cases with `pineapple_suite.py --cases jump_move_05 jump_move_10 jump_move_back jump_move_turn jump_move_spin jump_move_arc jump_move_height jump_move_low jump_move_strafe jump_move_mixed jump_drive jump_turn gait_switch` (flags as in [Run](#run)); `analyze_pineapple_jump.py` adds a `motion` block per jump (the carried and GT speed and yaw rate before, in flight and after, the speed range, start and end heights).
+
 ## Run
 
 Use a clear flat scene and wait for the robot to settle at its nominal 0.36 m height.
@@ -267,11 +320,11 @@ ros2 launch legged_robot_mpc_controller robot.launch.py \
   mujoco_model_file:=scene.xml base_command_device:=joystick
 ```
 
-Use Square with L2 released to stand up, then enable L2 with centered sticks and press Triangle.
-Keep sticks centered, let it land and settle, then release Triangle before requesting another jump.
+Use Square with L2 released to stand up, then enable L2 and press Triangle, standing or while driving, turning, strafing or at another height ([Jumping While Moving](#jumping-while-moving)).
+Let it land, then release Triangle before requesting another jump; a press during a jump is ignored.
 Square can sit down after recovery; do not request sit-down or a target-mode change while airborne.
-The initial guard rejects moving, tilted, nonnominal-height or non-`base_twist` requests, and tire grounds more than `maxGroundHeightDifference` (0.12 m) apart.
-A rejected press is consumed; release and press again once ready.
+A press waits up to 3 s for the start conditions (upright, sideways stepping wound down, forward speed within 1.0 m/s, yaw rate within 1.5 rad/s, `base_twist`, and tire grounds within `maxGroundHeightDifference`, 0.12 m, at rest or 0.01 m while moving); meanwhile the driving reference is held within those limits.
+The log names the condition a press waits for (`[Jump] Waiting: ...`). A press rejected after the wait is consumed; release and press again.
 
 For a separate terminal request, followed by rearming:
 
@@ -308,4 +361,5 @@ The cycle test checks the button logic, balance and a base rise of at least 0.8 
 - A jump-window joint-velocity constraint, scoped like `costs.jump` so ordinary locomotion is unaffected.
 - Less flight pitch, for example a symmetric leg swing or a jump-window trunk-pitch weight.
 - A slope model: each tire's ground normal in the contact model (friction cone, rolling constraint, contact point), estimated from the tire heights along the path, or an external-force estimate fed to the MPC. It would remove the downhill slide, the turn with one tire on a ramp, and the creep at zero command.
-- Perturbation and moving-start tests; the guard accepts only a rest start.
+- Perturbation tests, and moving starts on uneven ground (now level only).
+- A sideways jump: carrying `vy` would need the thrust to push sideways and the landing to stop the sideways speed with the legs, since the tires cannot roll sideways.

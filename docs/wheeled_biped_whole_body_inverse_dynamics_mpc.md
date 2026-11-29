@@ -772,6 +772,7 @@ $$
 with $a_i$ the axle direction, $r=0.055\ \mathrm{m}$ and the ground plane $z_g=0$.
 This is the height above the wheels' contact plane, the same proprioceptive convention as the MPC's flat ground model.
 A wheel scheduled off the ground keeps its four rows with noise multiplied by `swingNoiseMultiplier`, so the dimensions never change.
+With `wheel.flightPredictOnly` (Pineapple), a solve with no wheel scheduled on the ground (a jump's flight) skips the correction and keeps the IMU propagation $\hat x^-$, $P=P^-$: an airborne tire spins freely and is above its ground, so its inflated rows still dragged the estimate, over a 0.37 s flight at 0.5 m/s the forward speed from 0.50 to 0.06 m/s and the height by up to 7 cm (Section 7.6).
 The filter initialises at the kneeling idle from these height rows and the IMU attitude, and reports ready after `readiness.minSeconds` (1 s).
 
 | Parameter | Meaning |
@@ -815,23 +816,38 @@ support (Section 4.3), zero wrenches in flight (Section 4.5) and the soft bounds
 Upkie keeps the periodic `jump` template of Section 7.1.
 Design history and the trial data are in [Pineapple Vertical Jump](pineapple_jump.md).
 
-**Trigger.** On the rising edge of a `jump` request at time $t_r$ (Triangle, or `/humanoid/gait_command`; holding it
-does not repeat the jump), the maneuver is accepted only if
+**Trigger.** The rising edge of a `jump` request (Triangle, or `/humanoid/gait_command`; holding it does not repeat
+the jump; a press during a jump is ignored) queues the jump for up to $T_w=3\ \mathrm{s}$. It starts at the first
+solve $t_s$ at which, in `base_twist` mode,
 
 $$
+\begin{gathered}
 |\theta|,|\phi|\le0.12\ \mathrm{rad},\quad
-\|v_B\|\le0.15\ \mathrm{m/s},\quad
-\|\omega_B\|\le0.20\ \mathrm{rad/s},\quad
-\left|z_B-\tfrac12(z_L^g+z_R^g)-z_{\mathrm{nom}}\right|\le0.02\ \mathrm{m},\quad
-|z_L^g-z_R^g|\le\Delta_{\max},
+\|(\dot\theta,\dot\phi)\|\le0.20\ \mathrm{rad/s},\quad
+|v_\perp|\le0.10\ \mathrm{m/s},\quad
+|v_\parallel|\le\bar v+0.05\ \mathrm{m/s},\quad
+|\dot\psi|\le\bar\omega+0.10\ \mathrm{rad/s},\\
+|\dot z_B|\le\max(0.15,\dot h_{\max}),\quad
+|z_L^g-z_R^g|\le\Delta_{\max},\quad
+\gamma_L=\gamma_R=1\ \text{on}\ [t_s,t_s+0.1],
+\end{gathered}
 $$
 
-in `STANCE` and `base_twist` mode, where $z_i^g$ is the ground under wheel $i$ (the swing planner's support height,
-from the estimator's per-tire ground), $z_{\mathrm{nom}}=0.36\ \mathrm{m}$ and $\Delta_{\max}$ is
-`maxGroundHeightDifference` (0.12 m on Pineapple; 0.01 m, level supports, for a robot without leg sides).
-A rejected request is consumed; it has to be released and sent again.
-The maneuver starts at $t_0=t_r+0.1\ \mathrm{s}$, anchored at the accepted state's horizontal position, height and yaw
-$(x_a,y_a,z_a,\psi_a)$.
+where $v_\parallel,v_\perp$ are the base velocity along and across the heading, $h=z_B-\bar z^g$ the base height above
+the tires' mean ground $\bar z^g=\tfrac12(z_L^g+z_R^g)$, $z_i^g$ the ground under wheel $i$ (the swing planner's support
+height, from the estimator's per-tire ground), $z_{\mathrm{nom}}=0.36\ \mathrm{m}$, $\dot h_{\max}$ the height command
+rate limit (0.5 m/s), and $\bar v,\bar\omega$ are `maxStartSpeed` and `maxStartYawRate` (1.0 m/s and 1.5 rad/s on
+Pineapple; the defaults 0.15 and 0.20 are the former rest-only limits). Any start height is accepted whose jump keeps
+every leg posture inside the posture table (the check under "Uneven ground"), which covers the whole commanded range.
+A first version also required $|h-z_{\mathrm{nom}}|\le0.11\ \mathrm{m}$, which ended exactly at the lowest commanded
+height, 0.25 m: driving there, the base sags about 5 mm and a request waited. $\Delta_{\max}$ is `maxGroundHeightDifference` (0.12 m on Pineapple) at rest, but 0.01 m when moving
+($|v_\parallel|$ or the carried speed above 0.15 m/s, or $|\dot\psi|$ or the carried yaw rate above 0.20 rad/s: the
+tires land elsewhere than they left) and for a robot without leg sides. While the jump waits, the driving reference is
+bounded to what it can carry, $|v_x^{\mathrm{cmd}}|\le\bar v$, $v_y^{\mathrm{cmd}}=0$, $|\omega^{\mathrm{cmd}}|\le\bar\omega$
+(applied to the operator's command before conditioning, Section 5.5, so the reference ramps to the bound under the
+command rate limits), and a sideways command's stepping gait winds down to `wheel_drive` through the ordinary gait
+ladder. Past $T_w$ the request is rejected with the failing condition, and it has to be
+released and sent again. The maneuver starts at $t_0=t_s+0.1\ \mathrm{s}$.
 
 **Support schedule.** With crouch, thrust, landing and recovery durations $T_c,T_t,T_l,T_r$ and the flight duration
 $T_f$ below,
@@ -859,16 +875,21 @@ With the phase time $\tau=t-t_0$, the nominal height $z_d(\tau)$ is
 
 $$
 z_d=\begin{cases}
-Q(\tau;\,T_c,\ z_0,0,0,\ z_c,0,0), & \text{crouch}\\
+z_s+v_s\tau, & \tau<0\\
+Q(\tau;\,T_c,\ z_s,v_s,0,\ z_c,0,0), & \text{crouch}\\
 Q(\tau-T_c;\,T_t,\ z_c,0,0,\ z_{\mathrm{to}},v_{\mathrm{to}},-g), & \text{thrust}\\
 z_{\mathrm{to}}+v_{\mathrm{to}}\sigma-\tfrac12g\sigma^2,\quad \sigma=\tau-T_c-T_t, & \text{flight}\\
 Q(\tau-T_c-T_t-T_f;\,T_l,\ z_{\mathrm{td}},v_{\mathrm{td}},-g,\ z_l,0,0), & \text{landing}\\
-Q(\tau-T_c-T_t-T_f-T_l;\,T_r,\ z_l,0,0,\ z_0,0,0), & \text{recovery}
+Q(\tau-T_c-T_t-T_f-T_l;\,T_r,\ z_l,0,0,\ z_e,0,0), & \text{recovery}
 \end{cases}
 $$
 
-with its velocity and acceleration from the same expressions, $z_0=z_{\mathrm{nom}}$, crouch height $z_c$, takeoff
-height $z_{\mathrm{to}}$, touchdown height $z_{\mathrm{td}}$ and landing height $z_l$. The thrust ends at the flight's
+with its velocity and acceleration from the same expressions, crouch height $z_c$, takeoff height $z_{\mathrm{to}}$,
+touchdown height $z_{\mathrm{td}}$ and landing height $z_l$. The crouch starts from the start motion: where the base
+will be at $t_0$, at its vertical speed, $v_s=\mathrm{clamp}(\dot z_B(t_s),\pm\max(0.15,\dot h_{\max}))$ and
+$z_s=h(t_s)+0.1\,v_s$, so a request during a height change continues it smoothly into the crouch. The recovery ends at
+$z_e$, the conditioned commanded height at $t_s$. The flight does not depend on them: it is designed from
+$z_0=z_{\mathrm{nom}}$ (below), so the same jump leaves from any start height. The thrust ends at the flight's
 initial velocity and $-g$, and the landing starts at the touchdown velocity $v_{\mathrm{td}}=v_{\mathrm{to}}-gT_f$ and
 $-g$, so the reference is $C^2$ at takeoff and at touchdown. The takeoff speed and flight duration are
 
@@ -953,15 +974,30 @@ $$
 with $\dot q_j^d$ still the difference of $P(z_d-c)$ above. Outside flight $z_B^d=z_d$, $\dot z_B^d=\dot z_d$ and
 $q_j^d=P(z_d)$.
 
-**State and input reference.** Sampled every 0.01 s over the horizon:
+**State and input reference.** Sampled every 0.01 s over the horizon, from the solve's time $t_i$ and base pose
+$(x_i,y_i,\psi_i)$:
 
 $$
-x_d(\tau)=\big[\,x_a,\ y_a,\ z_a+z_B^d-z_0,\ \psi_a,\ 0,\ 0;\ \ 0,\ 0,\ \dot z_B^d,\ 0,\ 0,\ 0;\ \ q_j^d;\ \ \dot q_j^d\,\big],
-\qquad u_d=0.
+x_d(t)=\big[\,x(t),\ y(t),\ \bar z^g(t_s)+z_B^d,\ \psi(t),\ 0,\ 0;\ \ v\cos\psi(t),\ v\sin\psi(t),\ \dot z_B^d,\ \omega,\ 0,\ 0;\ \ q_j^d;\ \ \dot q_j^d\,\big],
+\qquad u_d=0,
 $$
 
-Horizontal position, yaw, roll and pitch are held; only the vertical base motion and the legs move. These are soft
-tracking targets: no height equality is added and nothing certifies that the requested rise is reachable.
+$$
+\psi(t)=\psi_i+\omega\,(t-t_i),\qquad
+\begin{bmatrix}x(t)\\y(t)\end{bmatrix}=\begin{bmatrix}x_i\\y_i\end{bmatrix}+\int_{t_i}^{t}v\begin{bmatrix}\cos\psi\\\sin\psi\end{bmatrix}dt',
+\qquad
+(v,\omega)=\big(\mathrm{clamp}(v_x^{\mathrm{cmd}},\pm\bar v),\ \mathrm{clamp}(\omega^{\mathrm{cmd}},\pm\bar\omega)\big).
+$$
+
+The jump carries the conditioned forward speed and yaw rate of each solve, within the start limits; for solves in
+flight, $t_{\mathrm{to}}\le t_i<t_{\mathrm{td}}$, it keeps the last values before takeoff, since nothing can change
+the horizontal momentum in the air. The tires cannot roll sideways, so no sideways speed is carried. In `base_twist`
+the base cost tracks the horizontal velocity and yaw rate, not $x,y,\psi$ (Section 5.1); the pose
+is integrated, like the driving reference's, only so that $\psi$ rotates the velocity target with the robot. At rest
+($v=\omega=0$) this is the former held pose. Roll and pitch are held level and the vertical base motion and the legs
+follow the jump. These are soft tracking targets: no height equality is added and nothing certifies that the
+requested rise is reachable. At $t_0+T_J$ the driving command filter (Section 5.5) restarts at $(v,0,z_e,\omega)$ and ramps to the
+operator's command under the command rate limits (a sideways command from zero, stepping up to `trot` again).
 
 **Constraint change.** During flight, $t_{\mathrm{to}}\le t<t_{\mathrm{td}}$, the swing-wheel vertical equality of
 Section 4.5 is inactive for both wheels, so no wheel curve contradicts the ballistic motion; the zero-wrench rows and
@@ -1004,7 +1040,8 @@ Outside the window every weight is the ordinary one.
 | `landingHeight` $z_l$ | 0.26 m | `tuckHeight` $z_{\mathrm{tuck}}$ | 0.25 m (tuck mode only) |
 | `costs.jump.baseVelocityZ` | 50 | `costs.jump.torqueBarrierScale` | 200 |
 | `costs.jump.jointPositions` | [50, 300, 300, 0] per leg | `costs.jump.velocityBarrierScale` | 3 |
-| `maxGroundHeightDifference` $\Delta_{\max}$ | 0.12 m (default 0.01) | | |
+| `maxGroundHeightDifference` $\Delta_{\max}$ | 0.12 m (default 0.01) | `maxStartSpeed` $\bar v$ | 1.0 m/s (default 0.15) |
+| `maxStartYawRate` $\bar\omega$ | 1.5 rad/s (default 0.20) | | |
 
 The crouch, takeoff and tuck heights must lie inside the posture table (the controller refuses the configuration
 otherwise). Changing these values does not regenerate any CppAD library: no generated constraint expression changes.
@@ -1035,10 +1072,27 @@ ground as level, so the slope's share of the contact force (about $\sin 12^\circ
 against. For the same reason the MPC creeps down a slope at zero command (7.5 cm/s on 12 degrees); the test harness
 holds the stop point like an operator.
 
+**Moving starts** (2026-11-29, flat ground, 26 jumps over 13 cases, `pineapple_suite.py` `jump_move_*`, `jump_drive`,
+`jump_turn`, `gait_switch`; table in [Pineapple Vertical Jump](pineapple_jump.md#jumping-while-moving)). Driving at
+0.3, 0.5 and 1.0 m/s, backwards at 0.5 m/s, turning at 1.0 and 1.5 rad/s, spinning at 3.0 rad/s (slowed to 1.5 rad/s
+in 0.16-0.17 s while the request waited), on a 0.6 m/s, 1.0 rad/s arc, from 0.25 (standing and at 0.5 m/s), 0.28
+and 0.42 m, during a height change,
+while strafing (0.7-0.8 s wait for the steps to wind down) and while trotting, every jump started and landed and the
+robot kept its balance. In flight it kept 0.88-1.00 of the carried speed and 0.86-0.98 of the carried yaw rate, with
+tire clearance 0.280-0.309 m, base rise 0.12-0.14 m at the nominal height, tilt up to 0.19 rad and joint speed 2.4-2.7
+times the limits. Torque stayed within the limits except a single 5 ms planned sample at one takeoff switch (1.12,
+applied 0.79) and 16 ms of both wheels at their limit after one touchdown (backwards while turning; about 0 planned,
+the servo meeting a wheel that spun freely in the air). In the 0.3 s after touchdown the forward speed swings about
++-0.3 m/s around the command, as the in-place jump's does around zero (-0.16 to +0.30 m/s): the landing's balance
+recovery. Before `flightPredictOnly` (Section 7.5) the speed estimate decayed in flight, and after touchdown the robot
+surged to twice the command, 1.0 m/s at 0.5 m/s, with the wheel torque at its limit.
+
 | Part | Code |
 | --- | --- |
-| Quintic and ballistic reference, tire clearance profile | `include/legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h` |
-| Trigger, guards, schedule, CoM-corrected targets | `src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp` (`runJump`) |
+| Quintic and ballistic reference, tire clearance profile, start and end heights | `include/legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h` |
+| Trigger, wait, start conditions, carried twist, schedule, CoM-corrected targets | `src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp` (`runJump`) |
+| Driving reference bound while waiting, hand-off at the end | `src/mpc/common/target/WalkingVelocityTarget.cpp` (`setTwistBound`, `resetFilterTo`) |
+| No correction in flight | `legged_robot_state_estimator`: `src/linear_kf_floating_base_estimator.cpp` (`wheel.flightPredictOnly`) |
 | CoM offset and rate, jump windows | `src/mpc/common/reference_manager/SwitchedModelReferenceManager.cpp` |
 | Jump-window weights | `src/mpc/common/cost/BaseMotionTrackingCost.cpp`, `JointTrackingCost.cpp` |
 | All-joint jump posture term | `src/mpc/wb_id/WbIdMpcInterface.cpp` |
