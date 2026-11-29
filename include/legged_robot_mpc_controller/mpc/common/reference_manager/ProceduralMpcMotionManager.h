@@ -196,7 +196,18 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
   scalar_t jumpStartTime_{0.0};
   vector_t jumpAnchor_;
   scalar_t jumpGroundOffset_[2]{0.0, 0.0};  // left, right tire ground above their mean at the request [m]
-  bool runJump(const std::string& request, scalar_t initTime, scalar_t finalTime, const vector_t& initState);
+  scalar_t jumpSupportHeight_{0.0};         // the tires' mean ground at the request [m]
+  // A request waits up to jumpWaitTime_ for the start conditions; meanwhile the driving reference is bounded.
+  bool jumpPending_{false};
+  scalar_t jumpPendingSince_{0.0};
+  std::string jumpWaitReason_;  // the condition the waiting request last failed, logged when it changes
+  static constexpr scalar_t jumpWaitTime_ = 3.0;
+  // [forward speed, yaw rate] the jump carries; held from takeoff to touchdown.
+  vector2_t jumpTwist_{vector2_t::Zero()};
+  void endJumpWait();
+  /** command: the conditioned [v_x, v_y, height, yaw_rate] of this solve. */
+  bool runJump(const std::string& request, scalar_t initTime, scalar_t finalTime, const vector_t& initState,
+               const vector4_t& command);
 
   // Stair climbing: semantic config is shared with the ROS thread; the compiled
   // plan is owned by the solver thread (created / cleared in preSolverRun).

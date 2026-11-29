@@ -61,6 +61,19 @@ int main() {
   const auto a = g.sample(g.touchdownTime() - 1e-7), b = g.sample(g.touchdownTime() + 1e-7);
   assert(std::abs(a.height - b.height) < 1e-6 && std::abs(a.velocity - b.velocity) < 1e-4);
   assert(std::abs(g.sample(g.touchdownTime() + feet.landingDuration).height - 0.26) < 1e-9);
+  // Another start (height and vertical speed) and end: the same flight, the crouch from the start motion (C1 there,
+  // extrapolated before it), the recovery to the end height.
+  JumpReference m(feet, 0.36, 0.30, 0.2, 0.42);
+  assert(m.takeoffVelocity == g.takeoffVelocity && m.flightDuration == g.flightDuration && m.duration() == g.duration());
+  for (double f : {0.0, 0.1, 0.25}) {
+    const auto mf = m.sample(m.takeoffTime() + f), gf = g.sample(g.takeoffTime() + f);
+    assert(mf.height == gf.height && mf.legHeight == gf.legHeight);
+  }
+  assert(std::abs(m.sample(-0.1).height - 0.28) < 1e-12 && m.sample(-0.1).velocity == 0.2);
+  const auto m0 = m.sample(-1e-7), m1 = m.sample(1e-7);
+  assert(std::abs(m0.height - m1.height) < 1e-7 && std::abs(m0.velocity - m1.velocity) < 1e-5);
+  assert(std::abs(m.sample(m.settings.crouchDuration - 1e-9).height - feet.crouchHeight) < 1e-6);
+  assert(std::abs(m.sample(m.duration() - 1e-9).height - 0.42) < 1e-6 && m.sample(m.duration() + 1).height == 0.42);
   bool rejected = false;
   try {
     auto s = p.settings;

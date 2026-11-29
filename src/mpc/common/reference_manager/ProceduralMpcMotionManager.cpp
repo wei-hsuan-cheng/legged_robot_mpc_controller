@@ -31,8 +31,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/ProceduralMpcMotionManager.h"
 
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include "legged_robot_mpc_controller/mpc/common/gait/GaitScheduleUpdater.h"
 #include "legged_robot_mpc_controller/mpc/common/gait/ModeSequenceTemplate.h"
 
@@ -125,12 +128,18 @@ void ProceduralMpcMotionManager::requestGait(const std::string& gait) {
 
 void ProceduralMpcMotionManager::cancelJump(scalar_t time) {
   jumpRequestHeld_ = false;
+  endJumpWait();
   if (!jump_) { return; }
   jump_.reset();
   switchedModelReferenceManagerPtr_->setJumpFlightWindow(INFINITY, INFINITY);
   gaitSchedulePtr_->insertModeSequenceTemplate(gaitMap_.at(restGait_), time, time + 0.5);
   currentGaitMode_ = 0;
   currentGaitCommand_ = lastGaitCommand_ = restGait_;
+}
+
+void ProceduralMpcMotionManager::endJumpWait() {
+  jumpPending_ = false;
+  walkingVelocityTarget_.setTwistBound(vector3_t::Constant(std::numeric_limits<scalar_t>::infinity()));
 }
 
 void ProceduralMpcMotionManager::requestVelocityTargetFilterReset(scalar_t initialHeight) {
@@ -278,7 +287,7 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
     requestedGait = requestedGait_;
   }
   if (referenceConfig_.jump.activate) {
-    if (runJump(requestedGait, initTime, finalTime, initState)) { return; }
+    if (runJump(requestedGait, initTime, finalTime, initState, filteredVelCommand)) { return; }
     if (requestedGait == "jump") { requestedGait.clear(); }
   }
   if (!requestedGait.empty() && gaitMap_.count(requestedGait) == 0) {
@@ -346,12 +355,13 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
 /******************************************************************************************************/
 /******************************************************************************************************/
 
-bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t initTime,
-                                         scalar_t finalTime, const vector_t& initState) {
+bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t initTime, scalar_t finalTime,
+                                         const vector_t& initState, const vector4_t& command) {
   const bool pressed = request == "jump";
   const bool rising = pressed && !jumpRequestHeld_;
   jumpRequestHeld_ = pressed;
   const auto& robot = *mpcRobotModelPtr_;
+  const auto& config = referenceConfig_.jump;
   const auto posture = [this](double h) -> vector_t {
     const auto& heights = referenceConfig_.postureHeights;
     const auto& rows = referenceConfig_.postureJointStates;
@@ -375,36 +385,79 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
     }
     return q;
   };
+  // The commanded forward speed and yaw rate within the start limits (the tires cannot roll sideways).
+  const vector2_t carried(std::clamp(command(0), -config.maxStartSpeed, config.maxStartSpeed),
+                          std::clamp(command(3), -config.maxStartYawRate, config.maxStartYawRate));
   if (jump_ && initTime >= jumpStartTime_ + jump_->duration()) {
+    // Driving resumes from the carried speed and yaw rate at the jump's end height, ramping to the command.
+    walkingVelocityTarget_.resetFilterTo(vector4_t(jumpTwist_(0), 0.0, jump_->endHeight, jumpTwist_(1)));
     jump_.reset();
     switchedModelReferenceManagerPtr_->setJumpFlightWindow(INFINITY, INFINITY);
-    walkingVelocityTarget_.requestFilterReset(referenceConfig_.defaultBaseHeight);
     std::cout << "[Jump] Recovery complete; returned to wheel balance." << std::endl;
   }
   if (rising && !jump_) {
-    const auto pose = robot.getBasePose(initState);
-    const auto velocity = robot.getBaseComVelocity(initState);
+    jumpPending_ = true;
+    jumpPendingSince_ = initTime;
+    jumpWaitReason_.clear();
+    // While it waits, the robot drives only as a jump can carry: no sideways speed (a stepping gait winds down to
+    // wheel_drive), the forward speed and yaw rate within the start limits.
+    walkingVelocityTarget_.setTwistBound(vector3_t(config.maxStartSpeed, 0.0, config.maxStartYawRate));
+  }
+  if (jumpPending_ && !jump_) {
+    auto pose = robot.getBasePose(initState);
+    const auto velocity = robot.getBaseComVelocity(initState);  // world [vx, vy, vz], Euler rates [yaw, pitch, roll]
     const auto& swing = *switchedModelReferenceManagerPtr_->getSwingTrajectoryPlanner();
     const double leftGround = swing.getZpositionConstraint(0, initTime);
     const double rightGround = swing.getZpositionConstraint(1, initTime);
     const double supportHeight = 0.5*(leftGround + rightGround);
-    // Uneven ground needs a posture row per leg (legSides); without them, level supports only.
+    const double forward = std::cos(pose(3))*velocity(0) + std::sin(pose(3))*velocity(1);
+    const double lateral = -std::sin(pose(3))*velocity(0) + std::cos(pose(3))*velocity(1);
+    const double height = pose(2) - supportHeight;
+    const double maxVerticalSpeed = std::max(0.15, referenceConfig_.commandRateLimits(2));
+    // Uneven ground needs a posture row per leg (legSides) and a start at rest: moving, the tires land elsewhere.
     const bool perLeg = referenceConfig_.legSides.size() == static_cast<size_t>(robot.getJointDim());
-    const double maxGroundDifference = perLeg ? referenceConfig_.jump.maxGroundHeightDifference : 0.01;
+    const bool moving = std::max(std::abs(forward), std::abs(carried(0))) > 0.15 ||
+                        std::max(std::abs(velocity(3)), std::abs(carried(1))) > 0.20;
+    const double maxGroundDifference = perLeg && !moving ? config.maxGroundHeightDifference : 0.01;
+    // Both tires stay down until the jump starts 0.1 s from now.
+    const auto& schedule = gaitSchedulePtr_->getCurrentModeSchedule();
+    bool stance = schedule.modeAtTime(initTime) == STANCE;
+    for (const double event : schedule.eventTimes) {
+      if (event > initTime && event < initTime + 0.10) { stance = stance && schedule.modeAtTime(event + 1e-6) == STANCE; }
+    }
+    std::string wait;
+    if (getTargetMode() != TargetMode::BaseTwist) { wait = "not in base_twist"; }
+    else if (std::abs(pose(4)) > 0.12 || std::abs(pose(5)) > 0.12) { wait = "tilted"; }
+    else if (velocity.tail<2>().norm() > 0.20) { wait = "pitching or rolling"; }
+    else if (std::abs(lateral) > 0.10 || !stance) { wait = "moving sideways or stepping"; }
+    else if (std::abs(forward) > config.maxStartSpeed + 0.05) { wait = "faster than maxStartSpeed"; }
+    else if (std::abs(velocity(3)) > config.maxStartYawRate + 0.10) { wait = "turning faster than maxStartYawRate"; }
+    else if (std::abs(velocity(2)) > maxVerticalSpeed) { wait = "moving vertically"; }
+    else if (std::abs(leftGround - rightGround) > maxGroundDifference) { wait = "tire grounds apart"; }
     std::unique_ptr<JumpReference> jump;
-    if (std::abs(pose(4)) > 0.12 || std::abs(pose(5)) > 0.12 ||
-        velocity.head<3>().norm() > 0.15 || velocity.tail<3>().norm() > 0.20 ||
-        std::abs(pose(2) - supportHeight - referenceConfig_.defaultBaseHeight) > 0.02 ||
-        std::abs(leftGround - rightGround) > maxGroundDifference ||
-        gaitSchedulePtr_->getCurrentModeSchedule().modeAtTime(initTime) != STANCE ||
-        getTargetMode() != TargetMode::BaseTwist) {
-      std::cout << "[Jump] Rejected: stop upright at nominal height in base_twist, tire grounds within "
-                << maxGroundDifference << " m (now " << std::abs(leftGround - rightGround) << " m)." << std::endl;
+    if (!wait.empty() && wait != jumpWaitReason_) {
+      std::cout << "[Jump] Waiting: " << wait << " (height " << height << " m, forward/lateral " << forward << "/"
+                << lateral << " m/s, yaw rate " << velocity(3) << " rad/s)." << std::endl;
+    }
+    jumpWaitReason_ = wait;
+    if (!wait.empty()) {
+      if (initTime - jumpPendingSince_ > jumpWaitTime_ || getTargetMode() != TargetMode::BaseTwist) {
+        std::cout << "[Jump] Rejected after " << initTime - jumpPendingSince_ << " s: " << wait << " (forward/lateral "
+                  << forward << "/" << lateral << " m/s, yaw rate " << velocity(3) << " rad/s, height " << height
+                  << " m, tire grounds " << std::abs(leftGround - rightGround) << " m apart, limits "
+                  << config.maxStartSpeed << " m/s, " << config.maxStartYawRate << " rad/s, " << maxGroundDifference
+                  << " m)." << std::endl;
+        endJumpWait();
+      }
     } else {
-      jumpGroundOffset_[0] = perLeg ? leftGround - supportHeight : 0.0;
-      jumpGroundOffset_[1] = perLeg ? rightGround - supportHeight : 0.0;
-      auto settings = referenceConfig_.jump;
+      endJumpWait();
+      jumpGroundOffset_[0] = perLeg && !moving ? leftGround - supportHeight : 0.0;
+      jumpGroundOffset_[1] = perLeg && !moving ? rightGround - supportHeight : 0.0;
+      jumpSupportHeight_ = supportHeight;
+      auto settings = config;
+      pose(4) = pose(5) = 0.0;  // CoM offsets of the level trunk the reference holds
       vector_t postureState = initState;
+      robot.setBasePose(postureState, pose);
       robot.setJointAngles(postureState, legPosture(settings.takeoffHeight));
       const double takeoffOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
       // The posture at the base apex: the tuck, or in foot-clearance mode the leg height at mid-flight.
@@ -416,7 +469,12 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
       const double tuckOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(postureState)(0);
       // apexRise remains a desired BASE rise even though the flight is planned for the whole-body CoM.
       settings.apexRise += tuckOffset - takeoffOffset;
-      jump = std::make_unique<JumpReference>(settings, referenceConfig_.defaultBaseHeight);
+      // The flight is the nominal one at any start: the crouch starts where the base is at the start (0.1 s on, at
+      // its vertical speed) and the recovery ends at the commanded height.
+      const double lead = 0.10;
+      const double startSpeed = std::clamp(velocity(2), -maxVerticalSpeed, maxVerticalSpeed);
+      jump = std::make_unique<JumpReference>(settings, referenceConfig_.defaultBaseHeight, height + lead*startSpeed,
+                                             startSpeed, command(2));
       // Each leg's row must stay inside the posture table: posture() would clamp it and that tire miss its ground.
       const double offset = std::max(std::abs(jumpGroundOffset_[0]), std::abs(jumpGroundOffset_[1]));
       double lowest = INFINITY, highest = -INFINITY;
@@ -430,12 +488,14 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
                   << "posture table (leg heights " << lowest << " to " << highest << " m)." << std::endl;
         jump.reset();
         jumpGroundOffset_[0] = jumpGroundOffset_[1] = 0.0;
+      } else {
+        jumpAnchor_ = postureState;
+        jumpStartTime_ = initTime + lead;
+        jumpTwist_ = carried;
       }
     }
     if (jump) {
       jump_ = std::move(jump);
-      jumpAnchor_ = initState;
-      jumpStartTime_ = initTime + 0.10;
       const double takeoff = jumpStartTime_ + jump_->takeoffTime();
       const double touchdown = jumpStartTime_ + jump_->touchdownTime();
       const double end = jumpStartTime_ + jump_->duration();
@@ -449,27 +509,43 @@ bool ProceduralMpcMotionManager::runJump(const std::string& request, scalar_t in
       requestedGaitActive_ = false;
       std::cout << "[Jump] start=" << jumpStartTime_ << " takeoff=" << takeoff << " touchdown=" << touchdown
                 << " end=" << end << " nominal takeoff vz=" << jump_->takeoffVelocity << " ground offsets L/R="
-                << jumpGroundOffset_[0] << "/" << jumpGroundOffset_[1] << std::endl;
+                << jumpGroundOffset_[0] << "/" << jumpGroundOffset_[1] << " waited=" << initTime - jumpPendingSince_
+                << " speed=" << jumpTwist_(0) << " yaw rate=" << jumpTwist_(1) << " height " << jump_->startHeight
+                << " -> " << jump_->endHeight << std::endl;
     }
   }
   if (!jump_) { return false; }
 
+  const double takeoff = jumpStartTime_ + jump_->takeoffTime();
+  const double touchdown = jumpStartTime_ + jump_->touchdownTime();
+  // On the ground the jump follows the command (within the start limits); in flight nothing can change the
+  // horizontal momentum, so the reference keeps the takeoff values.
+  if (initTime < takeoff || initTime >= touchdown) { jumpTwist_ = carried; }
   TargetTrajectories targets;
   vector_t takeoffState = jumpAnchor_;
   robot.setJointAngles(takeoffState, legPosture(jump_->settings.takeoffHeight));
   const double takeoffComOffset = switchedModelReferenceManagerPtr_->getCenterOfMassOffsetAndRate(takeoffState)(0);
-  // Absolute, repeatable timing. Sampling never reanchors the jump at the current height mid-flight.
+  // Horizontal motion from the current pose, integrated from the carried twist like the driving reference; the
+  // base_twist cost tracks its velocities, not the pose. Absolute, repeatable vertical timing: sampling never
+  // reanchors the jump at the current height mid-flight.
+  const auto current = robot.getBasePose(initState);
+  double x = current(0), y = current(1), yaw = current(3), previous = initTime;
   for (double t = initTime; t <= finalTime + 0.01; t += 0.01) {
     const double time = std::min(t, finalTime);
+    const double dt = time - previous;
+    previous = time;
+    x += jumpTwist_(0) * std::cos(yaw + 0.5*jumpTwist_(1)*dt) * dt;
+    y += jumpTwist_(0) * std::sin(yaw + 0.5*jumpTwist_(1)*dt) * dt;
+    yaw += jumpTwist_(1) * dt;
     const double phase = time - jumpStartTime_;
     const auto s = jump_->sample(phase);
     vector_t state = jumpAnchor_;
-    auto pose = robot.getBasePose(jumpAnchor_);
-    pose(2) += s.height - jump_->initialHeight;
-    pose(4) = pose(5) = 0.0;
+    vector6_t pose;
+    pose << x, y, jumpSupportHeight_ + s.height, yaw, 0.0, 0.0;
     robot.setBasePose(state, pose);
-    state.segment<6>(robot.getBaseComVelocityStartindex()).setZero();
-    state(robot.getBaseComVelocityStartindex() + 2) = s.velocity;
+    vector6_t baseVelocity;
+    baseVelocity << jumpTwist_(0) * std::cos(yaw), jumpTwist_(0) * std::sin(yaw), s.velocity, jumpTwist_(1), 0.0, 0.0;
+    state.segment<6>(robot.getBaseComVelocityStartindex()) = baseVelocity;
     robot.setJointAngles(state, legPosture(s.legHeight));
     const double eps = 1e-4;
     vector_t input = vector_t::Zero(robot.getInputDim());

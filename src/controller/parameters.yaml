@@ -447,6 +447,12 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
             two tires' estimated ground heights a jump starts from [m]: each leg takes the posture-table row of its own
             length (the base height above its tire's ground), so both tires leave and meet their own ground together;
             the rows must stay inside the posture table", validation: {gt_eq: [0.0]}}
+        maxStartSpeed: {type: double, default_value: 0.15, description: "Largest forward base speed a jump starts
+            from [m/s]. The jump carries the commanded forward speed and yaw rate, bounded by maxStartSpeed and
+            maxStartYawRate (in flight the takeoff values); a request waits up to 3 s, the driving reference held
+            within the bounds and without sideways speed, for the robot to get within them", validation: {gt_eq: [0.0]}}
+        maxStartYawRate: {type: double, default_value: 0.2, description: "Largest yaw rate a jump starts from
+            [rad/s]; see maxStartSpeed", validation: {gt_eq: [0.0]}}
       groundHeight:
         useEstimate: {type: bool, default_value: false, description: "Ground per contact from the estimate instead of
             fixed z=0: each stance contact's FK height (a wheel's tire bottom) is its ground, held through its swing,

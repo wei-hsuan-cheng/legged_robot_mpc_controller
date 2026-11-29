@@ -43,6 +43,9 @@ humanoid_linear_kf:
       # A tire spinning against an edge or after a bump reads as base speed: ignore its rolling-direction velocity
       # while it disagrees with the IMU-propagated speed by more than this [m/s].
       slipGate: 0.5
+      # A jump's flight: no tire touches the ground, so the IMU propagation alone is the estimate (an airborne tire's
+      # free-spinning tread dragged the forward speed from 0.5 to 0.06 m/s over one flight).
+      flightPredictOnly: true
       terrain:
         enabled: true
         # The ground under a rolling tire changes over tiles and edges: loose enough for the IMU to tell base motion
@@ -309,8 +312,8 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         # One-shot Triangle/topic request: crouch, push off from a bent leg, flight, land, recover. Foot-clearance
         # mode: the base rises apexRise (a low ballistic arc), the tires their own footClearance, peaking after the
         # base (footPeakPhase); the legs reach down to touch at touchdownHeight and compress to landingHeight.
-        # Flat ground, from rest. Simulation result: joint speeds exceed the soft URDF limits (about 2.5x); not a
-        # validated hardware motion.
+        # From rest or while driving, turning, strafing or at another height (start limits below). Simulation result:
+        # joint speeds exceed the soft URDF limits (about 2.5x); not a validated hardware motion.
         jump:
           activate: true
           apexRise: 0.10
@@ -328,6 +331,12 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           # One tire up to 0.12 m higher than the other (each leg takes its own posture row); more would take the
           # crouch (0.20 m) or the flight tuck below the posture table on the high side.
           maxGroundHeightDifference: 0.12
+          # Jump while driving, turning or at another height: the jump carries the command within these limits (in
+          # flight the takeoff values); a request waits up to 3 s for the robot to get within them, without sideways
+          # speed (a vy command's stepping gait winds down first). Moving, the tire grounds must be level. Any height
+          # whose jump keeps every leg posture inside the posture table: the whole commanded range.
+          maxStartSpeed: 1.0
+          maxStartYawRate: 1.5
         targetDisplacementVelocity: 0.5
         targetRotationVelocity: 0.5
         # GUI/topic normalization maxima. The tires cannot roll sideways: a vy command selects the stepping gait

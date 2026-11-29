@@ -3,6 +3,8 @@
 
 Tire heights are taken above each tire's own pre-jump height, so a jump on a ramp or with one tire raised scores
 like one on flat ground (tire_ground_m reports the two pre-jump heights, horizontal_drift_m how far the base moved).
+`motion` reports a moving jump: the speed and yaw rate it carried (log) against the GT ones before, in flight and
+after, and the heights it started from and returned to.
 
 Run with the Python MuJoCo/numpy/matplotlib environment:
   python3 tests/tuning/analyze_pineapple_jump.py PREFIX [--plot]
@@ -29,6 +31,8 @@ def analyze(prefix, plot=False):
     log = Path(prefix + ".log").read_text()
     starts = re.findall(r"\[Jump\] start=([\d.]+) takeoff=([\d.]+) touchdown=([\d.]+) end=([\d.]+)", log)
     windows = [tuple(map(float, item)) for item in starts]
+    carried = [tuple(map(float, item)) for item in
+               re.findall(r"\[Jump\] start=.* waited=([-\d.e]+) speed=([-\d.e]+) yaw rate=([-\d.e]+)", log)]
     if not windows:
         begin = result["takeover_time"] + result["gait_sequence"][0][0]
         windows = [(begin, begin, begin + 0.75, begin + 3.0)]
@@ -39,6 +43,13 @@ def analyze(prefix, plot=False):
     base = positions[:, 2]
     quaternions = np.array([s["quaternion_wxyz"] for s in replay])
     gt_tilt = np.arccos(np.clip(1-2*(quaternions[:, 1]**2+quaternions[:, 2]**2), -1, 1))
+    # GT heading, yaw rate and horizontal speed in the heading frame (central differences, 0.01 s replay).
+    w, qx, qy, qz = quaternions.T
+    yaw = np.unwrap(np.arctan2(2*(w*qz + qx*qy), 1 - 2*(qy**2 + qz**2)))
+    yaw_rate = np.gradient(yaw, times)
+    vx, vy = np.gradient(positions[:, 0], times), np.gradient(positions[:, 1], times)
+    forward_speed = np.cos(yaw)*vx + np.sin(yaw)*vy
+    lateral_speed = -np.sin(yaw)*vx + np.cos(yaw)*vy
     wheel_heights, com_heights = [], []
     for s in replay:
         data.qpos[:3] = s["position"]
@@ -61,7 +72,7 @@ def analyze(prefix, plot=False):
     with open(prefix + "_solver.csv") as f:
         solver = list(csv.DictReader(f))
     scores = []
-    for start, takeoff, touchdown, end in windows:
+    for index, (start, takeoff, touchdown, end) in enumerate(windows):
         sel = (times >= start) & (times <= end + 2)
         before = (times >= start - 0.25) & (times < start)
         if not np.any(sel) or not np.any(before):
@@ -128,6 +139,23 @@ def analyze(prefix, plot=False):
                            height_and_landing_pass=height_pass, applied_effort_within_limits=effort_pass,
                            planned_effort_within_limits=plan_pass, speed_within_urdf_limits=speed_pass,
                            accepted=height_pass and effort_pass and plan_pass and speed_pass))
+        # Moving jumps: the carried command (log), and the GT speed and yaw rate before, in flight and after.
+        span = lambda a, b: (times >= a) & (times <= b)
+        median = lambda values, a, b: float(np.median(values[span(a, b)])) if np.any(span(a, b)) else float("nan")
+        motion = dict(waited_s=carried[index][0] if index < len(carried) else 0.0,
+                      carried_speed_m_s=carried[index][1] if index < len(carried) else 0.0,
+                      carried_yaw_rate_rad_s=carried[index][2] if index < len(carried) else 0.0,
+                      speed_before_m_s=median(forward_speed, start - 0.3, start),
+                      speed_flight_m_s=median(forward_speed, takeoff + 0.05, touchdown - 0.05),
+                      speed_after_m_s=median(forward_speed, end, end + 0.5),
+                      speed_range_m_s=[float(np.min(forward_speed[span(start, end)])),
+                                       float(np.max(forward_speed[span(start, end)]))],
+                      max_lateral_speed_m_s=float(np.max(np.abs(lateral_speed[span(start, end)]))),
+                      yaw_rate_before_rad_s=median(yaw_rate, start - 0.3, start),
+                      yaw_rate_flight_rad_s=median(yaw_rate, takeoff + 0.05, touchdown - 0.05),
+                      yaw_rate_after_rad_s=median(yaw_rate, end, end + 0.5),
+                      start_height_m=z0, end_height_m=median(base, end + 0.3, end + 0.8))
+        scores[-1]["motion"] = motion
         for metric in ("advance_ms", "eq_sse", "eq_sse_near", "dyn_sse"):
             values = np.array([float(s[metric]) for s in solver if start <= float(s["t"]) <= end])
             scores[-1][metric] = {"max": float(np.max(values)), "p95": float(np.percentile(values, 95))}

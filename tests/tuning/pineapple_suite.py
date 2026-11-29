@@ -73,6 +73,15 @@ def terrain_jump(params, stop, speed=0.3):
     return dict(terrain=params, args=["--command-sequence", commands, "--gait-sequence", gaits, "--hold", str(stop + 12)])
 
 
+def moving_jump(points, jumps, hold):
+    """One-shot jumps requested at `jumps` (each held 1 s) while following `points` [time, vx, vy, yaw rate, height]
+    from the takeover: the jump carries the driving command (ocs2.reference.jump.maxStartSpeed and friends)."""
+    commands = [{"time": t, "vx": vx, "vy": vy, "yaw_rate": wz, "height": h} for t, vx, vy, wz, h in points]
+    gaits = [entry for t in jumps for entry in ([t, "jump"], [t + 1, ""])]
+    return dict(args=["--command-sequence", json.dumps(commands), "--gait-sequence", json.dumps(gaits),
+                      "--hold", str(hold)])
+
+
 def lateral(points, hold):
     """Sideways (and combined) commands: [time, vx, vy, yaw rate] from the takeover, at the default height."""
     return dict(args=["--command-sequence", json.dumps([{"time": t, "vx": vx, "vy": vy, "yaw_rate": wz, "height": H}
@@ -131,6 +140,20 @@ CASES = {
     "gauntlet_fast": terrain("gauntlet_params.yaml", 0.8, 38, past=27.3),
     "walk_gauntlet": gait("walk", 0.3, start=1, stop=120, hold=121, params="gauntlet_params.yaml", past=27.3),
     "trot_gauntlet": gait("trot", 0.3, start=1, stop=120, hold=121, params="gauntlet_params.yaml", past=27.3),
+    # Jumps while moving: driving forward and backward, at full speed, turning, on an arc, at the lowest and highest
+    # commanded height and during a height change (requested 0.1 s into it; a request during a jump is ignored), strafing (the stepping gait winds down first) and a mix.
+    "jump_move_05": moving_jump([[1, 0.5, 0, 0, H]], [4, 8], 12),
+    "jump_move_10": moving_jump([[1, 1.0, 0, 0, H]], [4, 8], 11),
+    "jump_move_back": moving_jump([[1, -0.5, 0, 0, H]], [4, 8], 12),
+    "jump_move_turn": moving_jump([[1, 0, 0, 1.5, H]], [4, 8], 12),
+    "jump_move_spin": moving_jump([[1, 0, 0, 3.0, H]], [4, 8], 12),  # above maxStartYawRate: slows to it, then jumps
+    "jump_move_arc": moving_jump([[1, 0.6, 0, 1.0, H]], [4, 8], 12),
+    "jump_move_height": moving_jump([[1, 0, 0, 0, 0.28], [6, 0, 0, 0, 0.42], [11.4, 0, 0, 0, 0.30]], [4, 9, 11.5], 15),
+    # At the lowest commanded height (minBaseHeight), standing and driving.
+    "jump_move_low": moving_jump([[1, 0, 0, 0, 0.25], [6, 0.5, 0, 0, 0.25]], [4, 7.5, 10], 13),
+    "jump_move_strafe": moving_jump([[1, 0, 0.2, 0, H]], [4, 9], 13),
+    "jump_move_mixed": moving_jump([[1, 0.8, 0, 0.8, 0.40], [5, -0.6, 0, -1.0, 0.30], [9, 0.3, 0.15, 0, H],
+                                    [13, 0, 0, 0, H]], [3, 7, 11], 15),
     "jump_turn": dict(args=["--command-sequence", json.dumps([[0, 0, 1.0, H]]), "--gait-sequence",
                             json.dumps([[3, "jump"], [10, ""]]), "--hold", "12"]),
     "gait_switch": dict(args=["--command-sequence", json.dumps([[1, 0.5, 0, H, 1], [14, 0, 0, H]]), "--gait-sequence",

@@ -13,7 +13,9 @@ import signal
 import subprocess
 import types
 
+from nav_msgs.msg import Odometry
 import rclpy
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Joy
 import yaml
 
@@ -34,7 +36,7 @@ def main():
     launch = ["ros2", "launch", "legged_robot_mpc_controller", "robot.launch.py", "robot_name:=pineapple",
               "mpc_freq:=200", "rviz:=false", "mujoco_headless:=true", "base_command_device:=none",
               "mujoco_model_file:=" + str(scene)]
-    process, probe = None, None
+    process, probe, estimates = None, None, []
     result = dict(verdict="FAIL", jumps=[])
     rclpy.init()
     try:
@@ -42,6 +44,12 @@ def main():
             process = subprocess.Popen(launch, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             probe = Probe(reference=params["ocs2"]["reference"])
             probe.joy_jump = False
+            # The estimated base, which the controller's checks read (GT is in the replay).
+            probe.create_subscription(
+                Odometry, "/humanoid/state_estimate/odom",
+                lambda m: estimates.append([probe.get_clock().now().nanoseconds * 1e-9, probe.phase,
+                                            m.pose.pose.position.z, m.twist.twist.linear.x]),
+                QoSProfile(depth=20, reliability=ReliabilityPolicy.BEST_EFFORT))
             probe.teleop = subprocess.Popen([
                 "ros2", "run", "legged_robot_teleop", "base_twist", "--ros-args",
                 "-p", "joy_topic:=/codex/upkie/joy", "-p", "posture_controller:=" + CONTROLLER,
@@ -93,6 +101,7 @@ def main():
         if probe is not None:
             result["transitions"] = probe.transitions
             Path(str(prefix) + "_replay.json").write_text(json.dumps(probe.samples))
+            Path(str(prefix) + "_estimate.json").write_text(json.dumps(estimates))
             if probe.teleop is not None:
                 os.killpg(probe.teleop.pid, signal.SIGINT)
                 try:

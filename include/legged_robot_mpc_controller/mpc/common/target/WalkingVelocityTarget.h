@@ -80,6 +80,15 @@ class WalkingVelocityTarget {
   /// when the MPC takes over from a crouch), so the reference ramps to the commanded height.
   void requestFilterReset(scalar_t initialHeight = std::numeric_limits<scalar_t>::quiet_NaN());
 
+  /// Solver thread: restart the conditioned command at `command` [v_x, v_y, pelvis_height, yaw_rate], from which each
+  /// rate-limited channel ramps to the operator's command (driving on after a maneuver that held its own reference).
+  void resetFilterTo(const vector4_t& command);
+
+  /// Solver thread: bound |v_x|, |v_y| and |yaw_rate| of the operator's command before conditioning, so the
+  /// reference and the command returned to the gait selector ramp to the bound under the rate limits, and back once
+  /// it is lifted. Infinite entries: no bound.
+  void setTwistBound(const vector3_t& bound) { twistBound_ = bound; }
+
   /// Controller-only kneeling target, outside the operator's height range; NaN removes the override.
   void setPostureHeightOverride(scalar_t height) { postureHeightOverride_.store(height); }
 
@@ -105,6 +114,7 @@ class WalkingVelocityTarget {
   std::atomic_bool filterResetRequested_{true};
   std::atomic<scalar_t> resetHeight_{std::numeric_limits<scalar_t>::quiet_NaN()};
   std::atomic<scalar_t> postureHeightOverride_{std::numeric_limits<scalar_t>::quiet_NaN()};
+  vector3_t twistBound_{vector3_t::Constant(std::numeric_limits<scalar_t>::infinity())};  // solver thread only
 };
 
 }  // namespace ocs2::humanoid

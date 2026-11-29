@@ -87,6 +87,10 @@ WalkingVelocityTarget::Output WalkingVelocityTarget::evaluate(scalar_t initTime,
   }
 
   WalkingVelocityCommand scaledCommand = scaleCommand(latestCommand);
+  // A bound enters like a command change: the conditioned command ramps to it under the rate limits.
+  scaledCommand.linear_velocity_x = std::clamp(scaledCommand.linear_velocity_x, -twistBound_(0), twistBound_(0));
+  scaledCommand.linear_velocity_y = std::clamp(scaledCommand.linear_velocity_y, -twistBound_(1), twistBound_(1));
+  scaledCommand.angular_velocity_z = std::clamp(scaledCommand.angular_velocity_z, -twistBound_(2), twistBound_(2));
   if (filterResetRequested_.exchange(false, std::memory_order_acq_rel) ||
       !std::isfinite(previousTime_) || initTime < previousTime_) {
     previousCommand_ = scaledCommand.toVector();
@@ -123,6 +127,15 @@ WalkingVelocityTarget::Output WalkingVelocityTarget::evaluate(scalar_t initTime,
   output.conditionedCommand = conditionedCommand;
   output.targetTrajectories = generator_(conditionedCommand, initTime, finalTime, initState);
   return output;
+}
+
+/******************************************************************************************************/
+/******************************************************************************************************/
+/******************************************************************************************************/
+void WalkingVelocityTarget::resetFilterTo(const vector4_t& command) {
+  previousCommand_ = command;
+  risingFromResetHeight_ = false;
+  velocityCommandFilter_.reset(previousCommand_);
 }
 
 /******************************************************************************************************/

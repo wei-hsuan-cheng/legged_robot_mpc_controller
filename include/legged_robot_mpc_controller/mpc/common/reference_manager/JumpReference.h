@@ -40,15 +40,31 @@ struct JumpReference {
     // posture-table row of its own length, the base height above its tire's ground, so both tires leave and meet
     // their own ground together (ProceduralMpcMotionManager).
     double maxGroundHeightDifference = 0.01;
+    // Start limits. The jump carries the commanded forward speed and yaw rate (bounded by these; in flight the
+    // values at takeoff) and starts from the current height, recovering to the commanded one; the flight itself is
+    // the same at any start, which only needs every leg posture of the jump inside the posture table. A request
+    // waits (the reference held within these limits, without sideways speed) until the robot is within them, or
+    // rejects after the wait.
+    double maxStartSpeed = 0.15;    // forward base speed [m/s]
+    double maxStartYawRate = 0.20;  // [rad/s]
   };
   struct Sample { double height, velocity, acceleration, legHeight, clearance = 0.0; };
   Settings settings;
+  // initialHeight: the nominal standing height the flight is designed from (apex = initialHeight + apexRise).
+  // startHeight/startVelocity: where the crouch starts (the base 0.1 s after the request); endHeight: where the
+  // recovery ends. All three default to initialHeight at rest.
   double initialHeight, takeoffVelocity, flightDuration, touchdownVelocity;
+  double startHeight, startVelocity, endHeight;
 
-  JumpReference(Settings config, double height) : settings(config), initialHeight(height) {
+  JumpReference(Settings config, double height) : JumpReference(config, height, height, 0.0, height) {}
+  JumpReference(Settings config, double height, double start, double startSpeed, double end)
+      : settings(config), initialHeight(height), startHeight(start), startVelocity(startSpeed), endHeight(end) {
     const double rise = height + settings.apexRise - settings.takeoffHeight;
     if (!(rise > 0.0) || !(settings.crouchHeight < settings.takeoffHeight)) {
       throw std::invalid_argument("jump needs apex above takeoff and crouch below takeoff");
+    }
+    if (!std::isfinite(start) || start <= 0.0 || !std::isfinite(end) || end <= 0.0 || !std::isfinite(startSpeed)) {
+      throw std::invalid_argument("jump start and end heights must be finite and positive");
     }
     if (settings.footClearance < 0.0 || !(settings.footPeakPhase > 0.0 && settings.footPeakPhase < 1.0) ||
         settings.landingHeight < 0.0) {
@@ -98,9 +114,12 @@ struct JumpReference {
   }
   Sample sample(double t) const {
     const auto& c = settings;
-    if (t <= 0) { return {initialHeight, 0, 0, initialHeight}; }
+    if (t <= 0) {  // before the crouch: the start motion, extrapolated
+      const double h = startHeight + startVelocity * t;
+      return {h, startVelocity, 0, h};
+    }
     if (t < c.crouchDuration) {
-      return segment(t, c.crouchDuration, initialHeight, 0, 0, c.crouchHeight, 0, 0);
+      return segment(t, c.crouchDuration, startHeight, startVelocity, 0, c.crouchHeight, 0, 0);
     }
     if (t < takeoffTime()) {
       return segment(t-c.crouchDuration, c.thrustDuration, c.crouchHeight, 0, 0,
@@ -123,9 +142,9 @@ struct JumpReference {
     }
     if (t < duration()) {
       return segment(t-touchdownTime()-c.landingDuration, c.recoveryDuration,
-                     landingHeight(), 0, 0, initialHeight, 0, 0);
+                     landingHeight(), 0, 0, endHeight, 0, 0);
     }
-    return {initialHeight, 0, 0, initialHeight};
+    return {endHeight, 0, 0, endHeight};
   }
   static constexpr double gravity = 9.81;
 };
