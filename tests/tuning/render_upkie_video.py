@@ -4,7 +4,7 @@
 usage: render_upkie_video.py PREFIX [--out OUT.mp4] [--start T] [--end T] [--speed 1.0] [--fps 30]
                              [--dist 1.25] [--elev -8] [--terrain NAME] [--no-text]
                              [--follow] [--fovy 45] [--size 1280x720] [--rviz-frames DIR]
-                             [--robot upkie|pineapple] [--azimuth 90] [--follow-z -0.1]
+                             [--robot upkie|pineapple] [--azimuth 90] [--follow-z -0.1] [--lookat X,Y,Z]
 Reads PREFIX_replay.json (GT base pose + joints per sample) and, when present, PREFIX_labels.json written by
 tests/upkie_demo.py (terrain, time window, captions, camera). Times are simulation seconds. The states are replayed
 into the same scene and rendered offscreen; nothing is re-simulated. The camera follows the base from the side
@@ -62,6 +62,8 @@ def main():
     parser.add_argument("--robot", choices=["upkie", "pineapple", "pineapple_manipulator"], default="upkie")
     parser.add_argument("--azimuth", type=float, default=90.0, help="camera azimuth [deg]; 90 looks along +y (from -y)")
     parser.add_argument("--follow-z", type=float, default=FOLLOW_Z, help="--follow: focal point below the base origin [m]")
+    parser.add_argument("--lookat", help="fixed world focal point X,Y,Z [m] instead of following the base (a jump stays "
+                        "visible against the floor)")
     parser.add_argument("--background", choices=["night", "day"], default="night",
                         help="appearance only: the replay is kinematic (flat scenes are simulated with the day one)")
     args = parser.parse_args()
@@ -91,6 +93,8 @@ def main():
         rw, rh = size["width"], size["height"]
     row_h = 2 * round(W * rh / rw / 2)
     out_h = 2 * row_h if args.rviz_frames else row_h
+
+    lookat = [float(v) for v in args.lookat.split(",")] if args.lookat else None
 
     def camera_at(t):
         if not keys:
@@ -129,7 +133,8 @@ def main():
             mujoco.mj_forward(model, data)
             camera = mujoco.MjvCamera()
             camera.type = mujoco.mjtCamera.mjCAMERA_FREE
-            camera.lookat[:] = [data.qpos[0], data.qpos[1], data.qpos[2] + args.follow_z if args.follow else 0.2]
+            camera.lookat[:] = (lookat if lookat is not None else
+                                [data.qpos[0], data.qpos[1], data.qpos[2] + args.follow_z if args.follow else 0.2])
             camera.distance, camera.elevation = camera_at(t)
             camera.azimuth = args.azimuth
             renderer.update_scene(data, camera=camera)
@@ -148,6 +153,7 @@ def main():
             draw.text((20, 10), label_at(phases, t), fill=(255, 230, 80), font=big)
             draw.text((20, 54), label_at(subs, t), fill=(200, 230, 255), font=small)
             if args.rviz_frames:
+                draw.rectangle([0, row_h - 40, W, row_h], fill=(0, 0, 0))  # readable on a light RViz background too
                 draw.text((20, row_h - 34), "RViz: estimated state, MPC optimized trajectory and future ghosts",
                           fill=(220, 220, 220), font=small)
                 draw.text((20, row_h + 10), "MuJoCo simulation", fill=(220, 220, 220), font=small)

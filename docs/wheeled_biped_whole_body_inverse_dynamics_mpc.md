@@ -367,6 +367,7 @@ This branch approximates tire-bottom height as center height minus radius, rathe
 It does not prescribe swing-wheel XY position or touchdown wheel spin.
 During flight both wrenches are zero and the shared lateral row is inactive, but full-body inverse dynamics remains active.
 The shipped gait library uses them in `jump` (both wheels in flight) and in `walk` and `trot` (one wheel at a time); Section 7.1 lists the templates and their validation.
+Pineapple's one-shot jump (Section 7.6) also disables this vertical equality for both wheels during its flight, so only the zero wrenches and the inverse dynamics constrain the airborne wheels.
 For moving-wheel support and zero-force/vertical-motion swing constraints, compare [Bjelonic et al., Section III-A4, Eqs. (5)-(6), PDF page 4](https://arxiv.org/pdf/2010.06322#page=4).
 Their optimizer uses a fixed wheel angle and moving contact with kinodynamic prediction; this branch instead retains wheel spin and full-body inverse dynamics, so the state and constraint formulas are not interchangeable.
 
@@ -410,6 +411,7 @@ For scale, a 5-degree pitch error costs about 1.90 and the same roll error about
 These are weighted soft preferences, not a strict task hierarchy or a stability guarantee; the optimizer may accept height and motion error to remain balanced.
 Returning the forward command to zero asks the robot to stop moving, not to return to a particular XY position.
 There is no separate CoM-position, capture-point, or integral drift-rejection objective in this configuration.
+During Pineapple's one-shot jump the reference and the vertical-velocity weight change for the maneuver's duration (Section 7.6).
 
 
 ### 5.2 Joint posture and motion
@@ -436,6 +438,7 @@ Wheel spin speeds still have soft velocity limits.
 The original hip/knee posture weights are retained: reducing them too far improved static height accuracy but allowed the opposite knee-bending branch and severely degraded turning in regression tests.
 These posture costs do not require equal leg heights and do not forbid a different bend when dynamics and the other costs justify it.
 Upkie has no tracked arm joints, so the shared dedicated arm-position evaluator contributes no arm objective.
+During Pineapple's one-shot jump the joint reference follows the jump's leg height and the position weights are raised (Section 7.6).
 
 
 ### 5.3 Input regularization
@@ -601,6 +604,7 @@ These per-term penalty scales are not multiplied by `rScaling` or `qScaling`.
 Both functions remain finite outside the feasible region, so they steer the optimizer but do not guarantee bounded torques, bounded speeds or collision-free execution.
 There are no active arm/leg self-collision costs, environment-avoidance terms, humanoid sole CoP bounds, or hard torque inequalities in the current Upkie setup.
 The hard bounds in [Molnar et al., Section IV-B4, Eq. (8)](https://arxiv.org/html/2511.19709v1#S4.SS2.SSS4) must not be confused with this branch's finite soft penalties.
+Pineapple's one-shot jump multiplies the velocity and torque barriers by time-only factors during the maneuver (Section 7.6).
 
 
 ## 7. Gait, Initialization and Execution
@@ -797,6 +801,171 @@ Both the ros2_control body-state interfaces and ground-truth odometry use link-o
 For example, pure physical yaw of $0.3\ \mathrm{rad/s}$ appeared approximately as $[0.01125,0.29972,-0.00625]^{\mathsf T}$ before the simulator fix.
 See [MuJoCo's implementation of mj_objectVelocity](https://github.com/google-deepmind/mujoco/blob/3.3.2/src/engine/engine_support.c#L1166) for the distinction.
 Rebuild `mujoco_ros2_control` as well as this package when adopting the corrected checkpoint.
+
+
+### 7.6 One-shot jump (Pineapple)
+
+Pineapple's `jump` is not a gait template: it is a one-shot maneuver (`ocs2.reference.jump`, `ocs2.costs.jump`) that, for
+its duration $T_J$, replaces the support schedule, the state reference and a few weights.
+The optimal control problem is otherwise the one above: full-body inverse dynamics (Section 3.2), the rolling rows in
+support (Section 4.3), zero wrenches in flight (Section 4.5) and the soft bounds (Section 6).
+Upkie keeps the periodic `jump` template of Section 7.1.
+Design history and the trial data are in [Pineapple Vertical Jump](pineapple_jump.md).
+
+**Trigger.** On the rising edge of a `jump` request at time $t_r$ (Triangle, or `/humanoid/gait_command`; holding it
+does not repeat the jump), the maneuver is accepted only if
+
+$$
+|\theta|,|\phi|\le0.12\ \mathrm{rad},\quad
+\|v_B\|\le0.15\ \mathrm{m/s},\quad
+\|\omega_B\|\le0.20\ \mathrm{rad/s},\quad
+\left|z_B-\tfrac12(z_L^g+z_R^g)-z_{\mathrm{nom}}\right|\le0.02\ \mathrm{m},\quad
+|z_L^g-z_R^g|\le0.01\ \mathrm{m},
+$$
+
+in `STANCE` and `base_twist` mode, where $z_i^g$ is the ground under wheel $i$ (the swing planner's support height)
+and $z_{\mathrm{nom}}=0.36\ \mathrm{m}$. A rejected request is consumed; it has to be released and sent again.
+The maneuver starts at $t_0=t_r+0.1\ \mathrm{s}$, anchored at the accepted state's horizontal position, height and yaw
+$(x_a,y_a,z_a,\psi_a)$.
+
+**Support schedule.** With crouch, thrust, landing and recovery durations $T_c,T_t,T_l,T_r$ and the flight duration
+$T_f$ below,
+
+$$
+\gamma_L(t)=\gamma_R(t)=\begin{cases}1,&t_0\le t<t_{\mathrm{to}},\\0,&t_{\mathrm{to}}\le t<t_{\mathrm{td}},\\1,&t_{\mathrm{td}}\le t<t_0+T_J,\end{cases}
+\qquad
+t_{\mathrm{to}}=t_0+T_c+T_t,\quad t_{\mathrm{td}}=t_{\mathrm{to}}+T_f,\quad T_J=T_c+T_t+T_f+T_l+T_r,
+$$
+
+after which the rest gait (`wheel_drive`) resumes.
+
+**Height reference.** Let $Q(t;T,p_0,v_0,a_0,p_1,v_1,a_1)$ be the quintic Hermite segment that matches position,
+velocity and acceleration at both ends of $[0,T]$: with $s=t/T$,
+
+$$
+Q=\sum_{k=0}^{5}c_ks^k,\quad
+c_0=p_0,\ c_1=Tv_0,\ c_2=\tfrac12T^2a_0,\quad
+\begin{bmatrix}c_3\\c_4\\c_5\end{bmatrix}=
+\begin{bmatrix}10&-4&\tfrac12\\-15&7&-1\\6&-3&\tfrac12\end{bmatrix}
+\begin{bmatrix}p_1-c_0-c_1-c_2\\Tv_1-c_1-2c_2\\T^2a_1-2c_2\end{bmatrix}.
+$$
+
+With the phase time $\tau=t-t_0$, the nominal height $z_d(\tau)$ is
+
+$$
+z_d=\begin{cases}
+Q(\tau;\,T_c,\ z_0,0,0,\ z_c,0,0), & \text{crouch}\\
+Q(\tau-T_c;\,T_t,\ z_c,0,0,\ z_{\mathrm{to}},v_{\mathrm{to}},-g), & \text{thrust}\\
+z_{\mathrm{to}}+v_{\mathrm{to}}\sigma-\tfrac12g\sigma^2,\quad \sigma=\tau-T_c-T_t, & \text{flight}\\
+Q(\tau-T_c-T_t-T_f;\,T_l,\ z_{\mathrm{to}},-v_{\mathrm{to}},-g,\ z_c,0,0), & \text{landing}\\
+Q(\tau-T_c-T_t-T_f-T_l;\,T_r,\ z_c,0,0,\ z_0,0,0), & \text{recovery}
+\end{cases}
+$$
+
+with its velocity and acceleration from the same expressions, $z_0=z_{\mathrm{nom}}$, crouch height $z_c$ and takeoff
+height $z_{\mathrm{to}}$. The thrust ends at the flight's initial velocity and $-g$, so the reference is $C^2$ at
+takeoff and at touchdown. The takeoff speed and flight duration are
+
+$$
+v_{\mathrm{to}}=\sqrt{2g\left(z_0+H+d_{\mathrm{tuck}}-d_{\mathrm{to}}-z_{\mathrm{to}}\right)},
+\qquad T_f=\frac{2v_{\mathrm{to}}}{g},
+$$
+
+where $H$ is the requested base rise (`apexRise`) and $d(q_j)=z_{\mathrm{CoM}}-z_B$ is the whole-body CoM height above
+the base origin in posture $q_j$ (Pinocchio, full robot), evaluated at the takeoff and tuck postures:
+$d_{\mathrm{to}}=d(P(z_{\mathrm{to}}))$, $d_{\mathrm{tuck}}=d(P(z_{\mathrm{tuck}}))$. The correction makes the base,
+not the CoM, rise by $H$ when the legs tuck. With the shipped values $v_{\mathrm{to}}\approx2.70\ \mathrm{m/s}$ and
+$T_f\approx0.55\ \mathrm{s}$.
+
+**Posture reference.** The joint reference is the posture table $P(h)$ (Section 5.2, linear in height between rows,
+clamped at its ends) at a leg height $h_d$ that equals $z_d$ outside flight and tucks during it:
+
+$$
+h_d=z_{\mathrm{to}}+(z_{\mathrm{tuck}}-z_{\mathrm{to}})\sin^2\!\left(\frac{\pi\sigma}{T_f}\right)\ \ \text{(flight)},\qquad
+q_j^d=P(h_d),\qquad
+\dot q_j^d=\frac{P(h_d(\tau+\epsilon))-P(h_d(\tau-\epsilon))}{2\epsilon},\ \epsilon=10^{-4}\ \mathrm{s}.
+$$
+
+**Flight CoM correction.** In flight only the whole-body CoM is ballistic; tucking the legs moves it relative to the
+base. The base targets are corrected so that the CoM, not the base, follows the parabola:
+
+$$
+z_B^d=z_d+d_{\mathrm{to}}-d(q_j^d),
+\qquad
+\dot z_B^d=\dot z_d-\dot d(q_j^d,\dot q_j^d),
+\qquad
+\dot d=v_{\mathrm{CoM},z}-v_{B,z},
+$$
+
+with $\dot d$ the CoM's vertical velocity relative to the base from the joint velocities alone. Outside flight
+$z_B^d=z_d$ and $\dot z_B^d=\dot z_d$.
+
+**State and input reference.** Sampled every 0.01 s over the horizon:
+
+$$
+x_d(\tau)=\big[\,x_a,\ y_a,\ z_a+z_B^d-z_0,\ \psi_a,\ 0,\ 0;\ \ 0,\ 0,\ \dot z_B^d,\ 0,\ 0,\ 0;\ \ q_j^d;\ \ \dot q_j^d\,\big],
+\qquad u_d=0.
+$$
+
+Horizontal position, yaw, roll and pitch are held; only the vertical base motion and the legs move. These are soft
+tracking targets: no height equality is added and nothing certifies that the requested rise is reachable.
+
+**Constraint change.** During flight, $t_{\mathrm{to}}\le t<t_{\mathrm{td}}$, the swing-wheel vertical equality of
+Section 4.5 is inactive for both wheels, so no wheel curve contradicts the ballistic motion; the zero-wrench rows and
+full-body inverse dynamics stay active. Outside flight the constraints are those of an ordinary stance phase.
+
+**Costs inside the window** $t_0\le t<t_0+T_J$, in the running and terminal tracking costs alike. The base vertical
+velocity weight and the joint position weights (per leg: hip ab/ad, thigh, calf, wheel) are replaced,
+
+$$
+Q_{v,z}:\ 1\to50,
+\qquad
+\operatorname{diag}Q_j:\ [10,3,0.1,0]\to[50,30,10,0]\ \text{per leg},
+$$
+
+and the joint velocity and torque barriers of Section 6.3 are multiplied by time-only factors,
+
+$$
+\ell_{\mathrm{soft}}^{J}(t)=\dots+\sum_{j}\sum_{\sigma\in\{-,+\}}\Big[s_v(t)\,B_{0.1,1.0}(h_{v,j}^{\sigma})+s_\tau(t)\,B_{0.05,0.2}(h_{\tau,j}^{\sigma})\Big],
+\qquad
+s_v=3,\ s_\tau=500\ \text{inside the window},\ 1\ \text{outside}.
+$$
+
+The factor multiplies the penalty's value, gradient and Hessian alike (`TimeScaledPenalty`), so the quadratic
+approximation stays consistent; the bounds $v_j^{\max},\tau_j^{\max}$ themselves are unchanged and remain soft.
+Outside the window every weight is the ordinary one.
+
+| Parameter | Value | Parameter | Value |
+| --- | --- | --- | --- |
+| `apexRise` $H$ | 0.36 m (base rise) | `crouchDuration` $T_c$ | 0.50 s |
+| `crouchHeight` $z_c$ | 0.22 m | `thrustDuration` $T_t$ | 0.17 s |
+| `takeoffHeight` $z_{\mathrm{to}}$ | 0.40 m | `landingDuration` $T_l$ | 0.30 s |
+| `tuckHeight` $z_{\mathrm{tuck}}$ | 0.25 m | `recoveryDuration` $T_r$ | 0.60 s |
+| `costs.jump.baseVelocityZ` | 50 | `costs.jump.torqueBarrierScale` | 500 |
+| `costs.jump.jointPositions` | [50, 30, 10, 0] per leg | `costs.jump.velocityBarrierScale` | 3 |
+
+The crouch, takeoff and tuck heights must lie inside the posture table (the controller refuses the configuration
+otherwise). Changing these values does not regenerate any CppAD library: no generated constraint expression changes.
+
+**Validation boundary** (flat ground, wheel KF in control, 200 Hz MPC, 2026-11-29, three independent starts; ground
+truth for scoring only): base rise 0.368-0.400 m, simultaneous wheel clearance 0.289-0.313 m, flight 0.46-0.49 s,
+maximum tilt 0.057-0.064 rad, stable landings 3/3; three joystick jumps with release and re-press, then a sit-down,
+pass. Sampled torques stay within the effort limits (calf: planned 0.94-0.97, applied 0.87-0.92 of 40 N m), but the
+legs move far faster than their URDF speed limits (calf 27.7-29.4 rad/s against 6.28, thigh 13.1-16.5 against 5.5) and
+the calf peaks at 880-990 W at takeoff, about four times the 251 W corner of its rated torque-speed envelope
+($40\ \mathrm{N\,m}\times6.28\ \mathrm{rad/s}$). MuJoCo clamps torque, not speed, and a real motor's torque falls with
+speed, so the effort check passing does not make the jump feasible on hardware. Near-term equality residuals also
+spike at the phase switches ($10^4$-$6\cdot10^4$ SSE). A 0.45 m request fell. The jump is a simulation result, not a
+hardware-ready motion.
+
+| Part | Code |
+| --- | --- |
+| Quintic and ballistic reference | `include/legged_robot_mpc_controller/mpc/common/reference_manager/JumpReference.h` |
+| Trigger, guards, schedule, CoM-corrected targets | `src/mpc/common/reference_manager/ProceduralMpcMotionManager.cpp` (`runJump`) |
+| CoM offset and rate, jump windows | `src/mpc/common/reference_manager/SwitchedModelReferenceManager.cpp` |
+| Jump-window weights | `src/mpc/common/cost/BaseMotionTrackingCost.cpp`, `JointTrackingCost.cpp` |
+| Barrier scaling | `include/legged_robot_mpc_controller/mpc/common/cost/TimeScaledPenalty.h`, `src/mpc/wb_id/WbIdMpcInterface.cpp` |
+| Free vertical wheel motion in flight | `src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp` |
 
 
 ## 8. Implementation Map and Validation Boundary
