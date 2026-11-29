@@ -2,11 +2,12 @@
 """Render an Upkie or Pineapple run (wb_id_walk_test --record-joints) to MP4 with captions, from its replay and labels.
 
 usage: render_upkie_video.py PREFIX [--out OUT.mp4] [--start T] [--end T] [--speed 1.0] [--fps 30]
-                             [--dist 1.25] [--elev -8] [--terrain NAME] [--no-text]
+                             [--dist 1.25] [--elev -8] [--terrain NAME | --terrain-mjcf FILE] [--no-text]
                              [--follow] [--fovy 45] [--size 1280x720] [--rviz-frames DIR]
                              [--robot upkie|pineapple] [--azimuth 90] [--follow-z -0.1] [--lookat X,Y,Z]
 Reads PREFIX_replay.json (GT base pose + joints per sample) and, when present, PREFIX_labels.json written by
-tests/upkie_demo.py (terrain, time window, captions, camera). Times are simulation seconds. The states are replayed
+tests/upkie_demo.py (terrain, time window, captions, camera; terrain_mjcf: a generate_upkie_course.py module, relative
+to the labels file, in place of a tests/mujoco_scene.py terrain). Times are simulation seconds. The states are replayed
 into the same scene and rendered offscreen; nothing is re-simulated. The camera follows the base from the side
 (azimuth 90 deg) with MuJoCo's default 45 deg vertical field of view; labels may move its distance and elevation over
 time (camera_keys: [[t, distance, elevation], ...], linear in between). --no-text renders the 3D view only.
@@ -54,6 +55,7 @@ def main():
     parser.add_argument("--dist", type=float, help="camera distance [m] (labels or 1.25)")
     parser.add_argument("--elev", type=float, help="camera elevation [deg] (labels or -8)")
     parser.add_argument("--terrain", help="tests/mujoco_scene.py terrain (labels or none)")
+    parser.add_argument("--terrain-mjcf", type=Path, help="generate_upkie_course.py module the run simulated (labels)")
     parser.add_argument("--no-text", action="store_true", help="3D view only: no captions, bars or info line")
     parser.add_argument("--follow", action="store_true", help="camera of config/rviz/upkie_video.rviz (see above)")
     parser.add_argument("--fovy", type=float, help="vertical field of view [deg] (MuJoCo's default 45)")
@@ -72,12 +74,14 @@ def main():
     labels_path = Path(args.prefix + "_labels.json")
     labels = json.loads(labels_path.read_text()) if labels_path.is_file() else {}
     terrain = args.terrain or labels.get("terrain", "none")
+    terrain_mjcf = args.terrain_mjcf or (labels_path.parent / labels["terrain_mjcf"] if "terrain_mjcf" in labels else None)
     start = args.start if args.start is not None else labels.get("start", samples[0]["time"])
     end = args.end if args.end is not None else labels.get("end", samples[-1]["time"])
     dist = args.dist or labels.get("camera_distance", 1.25)
     elev = args.elev if args.elev is not None else labels.get("camera_elevation", -8.0)
     out = args.out or args.prefix + ("_slowmo.mp4" if args.speed < 1 else ".mp4")
     phases, subs = labels.get("phases", []), labels.get("subtitles", [])
+    scene_caption = "MuJoCo simulation" + (f": {labels['scene_caption']}" if labels.get("scene_caption") else "")
     label_at = lambda entries, t: next((text for t0, text in reversed(entries) if t >= t0), "")
     keys = [] if args.dist or args.elev is not None else labels.get("camera_keys", [])
     if args.rviz_frames:
@@ -103,7 +107,10 @@ def main():
         return (float(np.interp(t, times, [k[1] for k in keys])), float(np.interp(t, times, [k[2] for k in keys])))
 
     with tempfile.TemporaryDirectory() as tmp:
-        scene = write_scene(Path(tmp) / "scene.xml", args.robot, terrain)
+        scene = write_scene(Path(tmp) / "scene.xml", args.robot, "upkie_course" if terrain_mjcf else terrain)
+        if terrain_mjcf:  # the generated course module in place of the Upkie course (tests/tuning/pineapple_suite.py)
+            course = Path(__file__).resolve().parents[2] / "description/mujoco/terrains/upkie_course.xml"
+            scene.write_text(scene.read_text().replace(str(course), str(Path(terrain_mjcf).resolve())))
         if args.background == "night":
             scene.write_text(scene.read_text().replace("background_day.xml", f"background_night_{args.robot}.xml"))
         model = mujoco.MjModel.from_xml_path(str(scene))
@@ -156,7 +163,7 @@ def main():
                 draw.rectangle([0, row_h - 40, W, row_h], fill=(0, 0, 0))  # readable on a light RViz background too
                 draw.text((20, row_h - 34), "RViz: estimated state, MPC optimized trajectory and future ghosts",
                           fill=(220, 220, 220), font=small)
-                draw.text((20, row_h + 10), "MuJoCo simulation", fill=(220, 220, 220), font=small)
+                draw.text((20, row_h + 10), scene_caption, fill=(220, 220, 220), font=small)
             H_ = out_h
             draw.rectangle([0, H_ - 44, W, H_], fill=(0, 0, 0))
             info = f"sim t = {t:5.2f} s   base z = {data.qpos[2]:.3f} m" + (f"   ({args.speed:g}x speed)" if args.speed != 1 else "")

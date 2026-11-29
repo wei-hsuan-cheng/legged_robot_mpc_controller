@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Score a flat-ground Pineapple jump from GT replay, measured contact forces and motor diagnostics.
+"""Score a Pineapple jump from GT replay, measured contact forces and motor diagnostics.
+
+Tire heights are taken above each tire's own pre-jump height, so a jump on a ramp or with one tire raised scores
+like one on flat ground (tire_ground_m reports the two pre-jump heights, horizontal_drift_m how far the base moved).
 
 Run with the Python MuJoCo/numpy/matplotlib environment:
   python3 tests/tuning/analyze_pineapple_jump.py PREFIX [--plot]
@@ -32,7 +35,8 @@ def analyze(prefix, plot=False):
     model = mujoco.MjModel.from_xml_path(str(ROOT / "description/mujoco/robots/pineapple/pineapple.xml"))
     data = mujoco.MjData(model)
     times = np.array([s["time"] for s in replay])
-    base = np.array([s["position"][2] for s in replay])
+    positions = np.array([s["position"] for s in replay])
+    base = positions[:, 2]
     quaternions = np.array([s["quaternion_wxyz"] for s in replay])
     gt_tilt = np.arccos(np.clip(1-2*(quaternions[:, 1]**2+quaternions[:, 2]**2), -1, 1))
     wheel_heights, com_heights = [], []
@@ -64,7 +68,9 @@ def analyze(prefix, plot=False):
             continue
         z0 = float(np.median(base[before]))
         com0 = float(np.median(com_heights[before]))
-        lift = np.max(np.min(wheel_heights[sel], axis=1))
+        ground = np.median(wheel_heights[before], axis=0)  # each tire's ground (0 on flat ground)
+        clear = wheel_heights - ground
+        lift = np.max(np.min(clear[sel], axis=1))
         sensor = (ts >= start) & (ts <= end + 2)
         airborne = sensor & np.all(forces < 0.5, axis=1)
         bouts = np.split(np.flatnonzero(airborne), np.where(np.diff(np.flatnonzero(airborne)) > 1)[0] + 1)
@@ -87,7 +93,7 @@ def analyze(prefix, plot=False):
         speed_pass = all(m["measured_peak_rad_s"] <= 1.01*m["velocity_limit_rad_s"] for m in motors.values())
         # Phase: when the base and the tires (the lower one) peak, how far the base had risen when both tires left
         # the ground, and how far the landing compressed below the pre-jump height.
-        lowest = np.min(wheel_heights, axis=1)
+        lowest = np.min(clear, axis=1)
         flight = sel & (times <= touchdown + 0.3)
         base_apex = float(times[flight][np.argmax(base[flight])])
         wheel_apex = float(times[flight][np.argmax(lowest[flight])])
@@ -115,6 +121,8 @@ def analyze(prefix, plot=False):
         scores.append(dict(start=start, takeoff=takeoff, touchdown=touchdown, end=end, baseline_z_m=z0,
                            base_rise_m=rise, com_rise_m=float(np.max(com_heights[sel])-com0),
                            simultaneous_wheel_clearance_m=float(lift), longest_sampled_flight_s=float(max_flight),
+                           tire_ground_m=ground.tolist(), horizontal_drift_m=float(np.max(np.linalg.norm(
+                               positions[sel, :2] - np.median(positions[before, :2], axis=0), axis=1))),
                            max_estimated_tilt_rad=tilt, max_gt_tilt_rad=float(np.max(gt_tilt[sel])),
                            stable_after_recovery=settled, motors=motors, **phase,
                            height_and_landing_pass=height_pass, applied_effort_within_limits=effort_pass,
@@ -138,10 +146,11 @@ def analyze(prefix, plot=False):
         ax[0].plot(times-origin, com_heights, label="GT CoM")
         ax[0].plot(ts-origin, col("obs_base/z"), "--", label="estimated base")
         ax[0].plot(ts-origin, col("plan_base/z"), ":", label="optimized base")
-        for i, side in enumerate(("left", "right")):
-            ax[1].plot(times-origin, wheel_heights[:, i], label=side + " tire bottom (GT FK)")
-            ax[2].plot(ts-origin, forces[:, i], label=side + " normal force")
         before = (times >= origin - 0.25) & (times < origin)
+        ground = np.median(wheel_heights[before], axis=0)
+        for i, side in enumerate(("left", "right")):
+            ax[1].plot(times-origin, wheel_heights[:, i] - ground[i], label=side + " tire bottom above its pre-jump height (GT FK)")
+            ax[2].plot(ts-origin, forces[:, i], label=side + " normal force")
         ax[1].plot(times-origin, base - np.median(base[before]), "k--", label="base rise above pre-jump height")
         for j, bounds in limits.items():
             ax[3].plot(ts-origin, col("meas_tau/"+j)/bounds["effort"], label=j)

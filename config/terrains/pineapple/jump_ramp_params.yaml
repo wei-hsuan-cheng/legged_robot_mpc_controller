@@ -1,0 +1,11 @@
+# Jump on a ramp, both tires on it (tests/tuning/pineapple_suite.py jump_ramp): a 12-degree slope up (x = 0.8-2.3 m,
+# to 0.32 m), then a plateau. The robot drives up, stops half way up and jumps twice.
+upkie_course:
+  half_width: 1.0
+  tiles: rough_tiles.yaml
+  uneven_fields: []
+  ramps:
+    - {name: ramp_up, x: [0.8, 2.3], z: [0.0, 0.3188]}
+  plateaus:
+    - {name: ramp_top, x: [2.3, 3.3], top: 0.3188}
+  friction: [0.8, 0.005, 0.0001]

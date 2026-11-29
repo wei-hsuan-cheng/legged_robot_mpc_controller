@@ -64,6 +64,15 @@ def gait(name, speed=0.0, start=4, stop=12, hold=14, params=None, scene=None, pa
     return case
 
 
+def terrain_jump(params, stop, speed=0.3):
+    """Drive along the spawn line at `speed` from 1 s onto the terrain `params`, stop at `stop` s and hold that point
+    like an operator (the MPC alone creeps down a slope: it has no slope model), then request two one-shot jumps (3 s
+    and 8 s after the stop, each held 2 s: after a jump that slid, the hold drives back first)."""
+    commands = json.dumps([[1, speed, 0, H, 1], [stop, 0, 0, H, 2]])
+    gaits = json.dumps([[stop + 3, "jump"], [stop + 5, ""], [stop + 8, "jump"], [stop + 10, ""]])
+    return dict(terrain=params, args=["--command-sequence", commands, "--gait-sequence", gaits, "--hold", str(stop + 12)])
+
+
 def lateral(points, hold):
     """Sideways (and combined) commands: [time, vx, vy, yaw rate] from the takeover, at the default height."""
     return dict(args=["--command-sequence", json.dumps([{"time": t, "vx": vx, "vy": vy, "yaw_rate": wz, "height": H}
@@ -98,6 +107,10 @@ CASES = {
                         past=2.0),
     "jump_step40": gait("jump", 0.3, start=2, stop=14, hold=15, params="step40_params.yaml",
                         past=2.0),
+    # Jumps from rest on a ramp: both tires half way up the 12-degree slope; one tire on a ramp, about 0.10 m above
+    # the other, which stays on the floor.
+    "jump_ramp": terrain_jump("jump_ramp_params.yaml", 8.9),
+    "jump_split": terrain_jump("jump_split_params.yaml", 8.8),
     # Sideways: vy selects the stepping gait (ocs2.gait.transitions), then vy with vx and with turning.
     # Gaits under pushes, on the rough course, while turning and switched while driving.
     "trot_push": dict(args=["--command-sequence", json.dumps([[0, 0, 0, H]]), "--gait-sequence",

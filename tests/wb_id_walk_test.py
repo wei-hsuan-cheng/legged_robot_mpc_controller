@@ -157,6 +157,13 @@ def line_hold_yaw_rate(pose, origin, frame_yaw, limit, heading_gain=2.0, lateral
     return max(-min(max_rate, limit), min(min(max_rate, limit), rate))
 
 
+def position_hold_speed(pose, hold, origin, frame_yaw, gain=2.0, max_speed=0.3):
+    """Forward speed that drives back to `hold` along the line through origin (an operator holding a slope)."""
+    heading0 = origin[2] + frame_yaw
+    error = (hold[0] - pose[0]) * math.cos(heading0) + (hold[1] - pose[1]) * math.sin(heading0)
+    return max(-max_speed, min(max_speed, gain * error))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--axis", choices=["vx", "vy", "yaw"], default="vx")
@@ -176,8 +183,9 @@ def main():
                              'each held until the next; replaces the --axis ladder; permits --speed 0. A fifth element 1 '
                              'steers along the line through the first estimated pose (the spawn), like an operator watching '
                              'the robot: the yaw rate then comes from the estimated heading and lateral offset (GT with '
-                             '--source ground_truth_state). An entry may instead be an object {"time", "vx", "vy", '
-                             '"yaw_rate", "height"} (all but time optional: 0, or the nominal height), which adds vy')
+                             '--source ground_truth_state); 2 also holds the position where the entry began (vx from the '
+                             'distance along the line, added to the entry\'s vx), as an operator does against a slope. '
+                             'An entry may instead be an object {"time", "vx", "vy", "yaw_rate", "height"} (all but time optional: 0, or the nominal height), which adds vy')
     parser.add_argument("--mpc-rate", type=int, default=100)
     parser.add_argument("--launch-file", default="robot.launch.py")
     parser.add_argument("--robot-name", choices=["g1", "h2", "upkie", "pineapple", "pineapple_manipulator"], default="g1")
@@ -336,6 +344,7 @@ def main():
             line_hold = any(len(point) == 5 and point[4] for point in args.command_sequence)
             probe = Probe(writer, args.record_joints, args.record_tracking, record_estimate=line_hold)
             line_origin = None
+            hold_entry, hold_pose = None, None
             frame_yaw = float(params.get("target", {}).get("commandFrameYaw", 0.0))
             arm_publisher = probe.create_publisher(MpcTargets, "/humanoid/mpc_targets", QoSProfile(
                 depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)) if args.arm_target is not None else None
@@ -450,11 +459,15 @@ def main():
                         print(f"GAIT {gait or '(ladder)'} t={elapsed:.2f}", flush=True)
                 joystick = next((point for point in reversed(args.command_sequence) if elapsed >= point[0]), None)
                 if joystick is not None:
-                    yaw_rate = joystick[2]
+                    yaw_rate, vx = joystick[2], joystick[1]
                     if len(joystick) == 5 and joystick[4] and line_origin is not None and operator_pose is not None:
                         yaw_rate = line_hold_yaw_rate(operator_pose, line_origin, frame_yaw, limits["maxRotationVelocity"])
+                        if joystick[4] == 2:
+                            if hold_entry is not joystick:
+                                hold_entry, hold_pose = joystick, operator_pose
+                            vx += position_hold_speed(operator_pose, hold_pose, line_origin, frame_yaw)
                     vy = joystick[5] / limits["maxDisplacementVelocityY"] if len(joystick) == 6 and joystick[5] else 0.0
-                    probe.command(joystick[1] / limits["maxDisplacementVelocityX"], vy, joystick[3],
+                    probe.command(vx / limits["maxDisplacementVelocityX"], vy, joystick[3],
                                   yaw_rate / limits["maxRotationVelocity"])
                 elif args.command_sequence:
                     probe.command(0.0, 0.0, height_command)

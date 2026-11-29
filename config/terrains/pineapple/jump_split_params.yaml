@@ -1,0 +1,12 @@
+# Jump with one tire on a ramp (tests/tuning/pineapple_suite.py jump_split): a ramp under the left tire only
+# (y = 0.07-0.40 m; the tires run at y = +-0.227 m) rising 0.15 m over x = 0.8-2.3 m (5.7 degrees), then a plateau.
+# The right tire stays on the floor. The robot stops with the left tire about 0.10 m above the right and jumps twice.
+upkie_course:
+  half_width: 1.0
+  tiles: rough_tiles.yaml
+  uneven_fields: []
+  ramps:
+    - {name: left_ramp_up, x: [0.8, 2.3], z: [0.0, 0.15], y: [0.07, 0.40]}
+  plateaus:
+    - {name: left_ramp_top, x: [2.3, 3.0], top: 0.15, y: [0.07, 0.40]}
+  friction: [0.8, 0.005, 0.0001]

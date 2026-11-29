@@ -2,7 +2,7 @@
 """Render RViz frames of a recorded run, one per video frame, for stacking with render_upkie_video.py.
 
 usage: render_rviz_replay.py BAG LABELS.json OUT_DIR [--rviz CONFIG] [--fps 30] [--display :1] [--settle 0.12]
-                             [--joints PREFIX_replay.json]
+                             [--joints PREFIX_replay.json] [--terrain-mjcf FILE]
 
 BAG is a ros2 bag of /tf, /tf_static, /robot_description and the MPC's /performance_visualization markers (record with
 --use-sim-time). LABELS.json gives the time window (start, end; tests/upkie_demo.py writes it); the frames are the same
@@ -13,6 +13,8 @@ config/rviz/upkie_video.rviz by default, whose side camera follows the base like
 robot_state_publisher throttles the recorded link TF to 20 Hz, which lags fast leg motion; --joints instead runs a
 robot_state_publisher here and feeds it the joint angles render_upkie_video.py uses (wb_id_walk_test --record-joints,
 interpolated at each frame), so both rows show the same leg pose; the base pose still comes from the recorded TF.
+--terrain-mjcf draws the boxes of a MuJoCo terrain module (generate_upkie_course.py) on /terrain_markers (world frame,
+config/rviz/pineapple_video.rviz's Terrain display): the MPC has no terrain map, so RViz would show none.
 Run in the sourced workspace (rclpy, rosbag2_py, cv2, xwininfo, xwd).
 """
 import argparse
@@ -24,6 +26,7 @@ import re
 import struct
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 import cv2
 import numpy as np
@@ -32,7 +35,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosgraph_msgs.msg import Clock
+from geometry_msgs.msg import Point
 from sensor_msgs.msg import JointState
+from visualization_msgs.msg import Marker, MarkerArray
 from rosidl_runtime_py.utilities import get_message
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +54,65 @@ def read_bag(path):
             continue
         messages.setdefault(topic, []).append((stamp * 1e-9, deserialize_message(data, get_message(types[topic]))))
     return types, messages
+
+
+def terrain_markers(path):
+    """The box geoms of a MuJoCo terrain module as RViz markers in the world frame (bodies only translate, as
+    generate_upkie_course.py writes them; euler in radians, MuJoCo's intrinsic x-y-z). RViz lights faces from the
+    camera, so a top face seen from the side renders almost black: the faces are half transparent and the edges are
+    drawn as (unlit) lines."""
+    def axis(i, angle):
+        q = np.zeros(4)
+        q[0], q[1 + i] = np.cos(angle / 2), np.sin(angle / 2)
+        return q
+
+    def multiply(a, b):
+        w1, v1, w2, v2 = a[0], a[1:], b[0], b[1:]
+        return np.concatenate([[w1 * w2 - v1 @ v2], w1 * v2 + w2 * v1 + np.cross(v1, v2)])
+
+    def rotation(q):
+        w, x, y, z = q
+        return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                         [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                         [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+    vector = lambda element, key, default: np.array([float(v) for v in element.get(key, default).split()])
+    signs = [np.array([a, b, c]) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+    edges = [(i, j) for i in range(8) for j in range(i + 1, 8) if np.sum(signs[i] != signs[j]) == 1]
+    markers, outline = MarkerArray(), Marker()
+    outline.header.frame_id = "world"
+    outline.ns, outline.type, outline.scale.x = "terrain_edges", Marker.LINE_LIST, 0.006
+    outline.color.r, outline.color.g, outline.color.b, outline.color.a = 0.25, 0.27, 0.32, 1.0
+    outline.pose.orientation.w = 1.0
+    for element in ET.parse(path).getroot().find("worldbody"):
+        offset = vector(element, "pos", "0 0 0") if element.tag == "body" else np.zeros(3)
+        for geom in ([element] if element.tag == "geom" else element.iter("geom")):
+            if geom.get("type") != "box":
+                continue
+            marker = Marker()
+            marker.header.frame_id = "world"
+            marker.ns, marker.id, marker.type = "terrain", len(markers.markers), Marker.CUBE
+            position = vector(geom, "pos", "0 0 0") + offset
+            marker.pose.position.x, marker.pose.position.y, marker.pose.position.z = map(float, position)
+            euler = vector(geom, "euler", "0 0 0")
+            q = multiply(multiply(axis(0, euler[0]), axis(1, euler[1])), axis(2, euler[2]))
+            orientation = marker.pose.orientation
+            orientation.w, orientation.x, orientation.y, orientation.z = map(float, q)
+            size = vector(geom, "size", "0.1 0.1 0.1")
+            marker.scale.x, marker.scale.y, marker.scale.z = map(float, 2 * size)
+            r, g, b, _ = 0.75 * vector(geom, "rgba", "1 1 1 1")
+            marker.color.r, marker.color.g, marker.color.b, marker.color.a = float(r), float(g), float(b), 0.45
+            markers.markers.append(marker)
+            corners = [position + rotation(q) @ (sign * size) for sign in signs]
+            for i, j in edges:
+                for corner in (corners[i], corners[j]):
+                    point = Point()
+                    point.x, point.y, point.z = map(float, corner)
+                    outline.points.append(point)
+    if outline.points:
+        outline.id = len(markers.markers)
+        markers.markers.append(outline)
+    return markers
 
 
 def xwd_image(window, display):
@@ -84,6 +148,7 @@ def main():
     parser.add_argument("--display", default=os.environ.get("DISPLAY", ":1"))
     parser.add_argument("--settle", type=float, default=0.12, help="wait for RViz to draw each frame [s]")
     parser.add_argument("--joints", type=Path, help="replay JSON whose joint angles drive the robot model (see above)")
+    parser.add_argument("--terrain-mjcf", type=Path, help="MuJoCo terrain module to draw (see above)")
     args = parser.parse_args()
     labels = json.loads(args.labels.read_text())
     start, end = labels["start"], labels["end"]
@@ -107,6 +172,9 @@ def main():
         static = messages["/tf_static"][0][1]
         static.transforms = [t for _, message in messages["/tf_static"] for t in message.transforms]
         publishers["/tf_static"].publish(static)
+    if args.terrain_mjcf:
+        terrain = node.create_publisher(MarkerArray, "/terrain_markers", latched)
+        terrain.publish(terrain_markers(args.terrain_mjcf))
     # TF arrives in groups (the estimator's odom -> base, robot_state_publisher's links, ground truth): keep the latest
     # message of each group; markers: the latest message of each topic.
     joints = json.loads(args.joints.read_text()) if args.joints else None
