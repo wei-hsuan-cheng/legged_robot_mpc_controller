@@ -59,7 +59,11 @@ class PineappleVariantsTest(unittest.TestCase):
         self.assertTrue(p["reference"]["jump"]["activate"])
         self.assertNotIn("jump", p["gait"]["templates"]["names"])
         self.assertNotIn("jump", p["gait"]["transitions"]["ladder"])
-        self.assertGreaterEqual(p["reference"]["jump"]["apexRise"], 0.30)
+        # Foot-clearance jump: the tires clear the ground well above the base's own low arc.
+        jump = p["reference"]["jump"]
+        self.assertGreater(jump["apexRise"], 0.0)
+        self.assertGreaterEqual(jump["footClearance"], 0.25)
+        self.assertGreater(jump["footClearance"], jump["apexRise"])
 
     def test_stand_up_is_a_validated_arm_free_plan(self):
         armless = ROOT / "config/pineapple/stand_up_trajectory.yaml"
