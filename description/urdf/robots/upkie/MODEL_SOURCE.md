@@ -66,8 +66,8 @@ Regression coverage in [`test_upkie_urdf.py`](../../../../tests/test_upkie_urdf.
 
 - Wheels are scalar `revolute` joints with a +/-1e4 rad placeholder bound, so nq = nv = 12 with the MPC's Translation + SphericalZYX base. URDF `continuous` would give nq = 14.
 - The MPC masks wheel angles out of position limits and posture costs; the placeholder never acts as a bound.
-- Armature has no URDF field. The MPC sets it from `ocs2.model.jointArmature`, and Pinocchio's RNEA and CRBA include it.
-- Joint friction is configured separately through `ocs2.model.jointFriction` and `jointFrictionVelocity`; the joint inverse-dynamics rows and execution fallback add smoothed Coulomb compensation, not MuJoCo's exact static-friction law.
+- Armature has no URDF field. The MPC sets it from `ocs2.model.rotorReflectedInertia`, and Pinocchio's RNEA and CRBA include it.
+- Joint friction is configured separately through `ocs2.model.jointFriction` (`fc`, `coulombEpsilon`); the joint inverse-dynamics rows and execution fallback add smoothed Coulomb compensation, not MuJoCo's exact static-friction law.
 - An `imu` link sits at the MJCF `imu` site.
 
 Checked against MuJoCo over six random base poses and joint configurations, with armature 0.005 in the Pinocchio model:

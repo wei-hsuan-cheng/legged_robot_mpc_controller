@@ -30,7 +30,7 @@ void require(bool value, const char* message) {
 
 int main(int argc, char** argv) {
   try {
-    require(argc == 3, "usage: wheel_model_consistency_test UPKIE_URDF CODEGEN_ROOT");
+    require(argc == 3 || argc == 4, "usage: wheel_model_consistency_test UPKIE_URDF CODEGEN_ROOT [load_dependent]");
     ModelSettings::Params p;
     p.robotName = "upkie";
     p.modelFolderCppAd = argv[2];
@@ -41,8 +41,13 @@ int main(int argc, char** argv) {
     p.contactFrameTranslation = vector3_t(0, 0, -.0312);
     p.contactRectangleXMin = p.contactRectangleYMin = -.01;
     p.contactRectangleXMax = p.contactRectangleYMax = .01;
-    p.jointArmature.assign(6, .005);
-    p.jointFriction.assign(6, .1);
+    p.rotorReflectedInertia.assign(6, .005);
+    p.jointFriction.coulombEpsilon = .05;
+    p.jointFriction.fc = {.1, .1, .1, .2, .1, .1};
+    p.jointFriction.fv = {.02, 0, .03, .02, .05, .01};
+    p.jointFriction.as = {.04, .05, 0, .04, .06, .03};
+    p.jointFriction.vs = {.2, .3, .2, .1, .2, .3};
+    if (argc == 4) p.jointFriction.kc = {.05, 0, .02, .03, .04, .01};
     ModelSettings settings(p, argv[1], "wb_id_mpc_");
     auto interface = createCustomPinocchioInterface(argv[1], settings, false, 0, false);
     WbIdMpcRobotModel<double> robot(settings);
@@ -116,7 +121,13 @@ int main(int argc, char** argv) {
         require((direct - pointForce).norm() < 1e-12, "tire-center wrench violates virtual-work identity");
       }
       expected.tail(6) -= u.tail(6);
-      for (int j = 0; j < 6; ++j) expected(6 + j) += .1 * std::tanh(v(6 + j) / .05);
+      const auto& f = p.jointFriction;
+      const vector_t gravity = pinocchio::computeGeneralizedGravity(model, data, q);
+      for (int j = 0; j < 6; ++j) {
+        const double vj = v(6 + j), s = std::tanh(vj / .05), kc = f.kc.empty() ? 0. : f.kc[j];
+        expected(6 + j) += (f.fc[j] + kc * std::abs(gravity(6 + j))) * s + f.fv[j] * vj +
+                           f.as[j] * std::exp(-(vj / f.vs[j]) * (vj / f.vs[j])) * s;
+      }
       worstValue = std::max(worstValue, (base.getValue(.3, x, u, pre) - expected.head(6)).norm());
       worstValue = std::max(worstValue, (joint.getValue(.3, x, u, pre) - expected.tail(6)).norm());
       const double dt = 1e-6;

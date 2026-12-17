@@ -189,6 +189,9 @@ if(BUILD_TESTING)
   add_test(NAME wheel_model_consistency_test COMMAND wheel_model_consistency_test
     ${CMAKE_CURRENT_SOURCE_DIR}/description/urdf/robots/upkie/upkie.urdf
     ${CMAKE_CURRENT_BINARY_DIR}/test_codegen)
+  add_test(NAME wheel_model_consistency_load_friction_test COMMAND wheel_model_consistency_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/description/urdf/robots/upkie/upkie.urdf
+    ${CMAKE_CURRENT_BINARY_DIR}/test_codegen load_dependent)
   foreach(test_name IN ITEMS wheel_contact_kinematics_test arm_body_collision_test
       swing_flight_test gait_swing_height_test running_gait_transition_test wb_id_torque_window_test jump_reference_test)
     add_executable(${test_name} tests/${test_name}.cpp)

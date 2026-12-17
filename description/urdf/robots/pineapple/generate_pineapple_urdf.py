@@ -16,7 +16,7 @@ gripper case). The six arm joints stay revolute: the controller locks them (ocs2
 them at zero, the stowed pose. The arm-free pineapple omits those links and joints entirely.
 
 Joint armature, damping and friction loss are MuJoCo joint properties with no URDF field; the MPC takes the armature
-from ocs2.model.jointArmature and smoothed friction from ocs2.model.jointFriction.
+from ocs2.model.rotorReflectedInertia and smoothed friction from ocs2.model.jointFriction.
 """
 
 import argparse

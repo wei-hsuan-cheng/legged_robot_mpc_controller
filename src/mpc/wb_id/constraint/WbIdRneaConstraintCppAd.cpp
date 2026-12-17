@@ -37,18 +37,14 @@ WbIdRneaConstraintCppAd::WbIdRneaConstraintCppAd(Rows rows,
     }
     contactFrameIds_.push_back(frameId);
   }
-  // Joint Coulomb friction only acts in the joint rows. It is a parameter vector of its own
-  // generated library (different name), so the frictionless libraries stay valid.
-  const bool friction = rows_ == Rows::Joint && !modelSettings.jointFriction.empty();
-  if (friction) {
-    const auto nj = static_cast<Eigen::Index>(modelSettings.jointFriction.size());
-    frictionParameters_.resize(nj + 1);
-    for (Eigen::Index i = 0; i < nj; ++i) {
-      frictionParameters_(i) = modelSettings.jointFriction[static_cast<size_t>(i)];
-    }
-    frictionParameters_(nj) = modelSettings.jointFrictionVelocity;
+  // Joint friction only acts in the joint rows. Its coefficients are parameters of generated
+  // libraries with their own names, so the frictionless libraries stay valid.
+  std::string modelName = rows_ == Rows::Base ? "wb_id_rnea_base" : "wb_id_rnea_joint";
+  if (rows_ == Rows::Joint && modelSettings.jointFriction.active()) {
+    frictionParameters_ = modelSettings.jointFriction.getParameters();
+    frictionLoadDependent_ = modelSettings.jointFriction.loadDependent();
+    modelName += frictionLoadDependent_ ? "_friction_load_v1" : "_friction_v1";
   }
-  const std::string modelName = rows_ == Rows::Base ? "wb_id_rnea_base" : (friction ? "wb_id_rnea_joint_coulomb_v1" : "wb_id_rnea_joint");
   initialize(mpcRobotModelAD.getStateDim(), mpcRobotModelAD.getInputDim(), static_cast<size_t>(frictionParameters_.size()),
              modelName, modelSettings.modelFolderCppAd, modelSettings.recompileLibrariesCppAd, modelSettings.verboseCppAd);
 }
@@ -61,7 +57,8 @@ WbIdRneaConstraintCppAd::WbIdRneaConstraintCppAd(const WbIdRneaConstraintCppAd& 
       contactFrameIds_(rhs.contactFrameIds_),
       numConstraints_(rhs.numConstraints_),
       torqueWindow_(rhs.torqueWindow_),
-      frictionParameters_(rhs.frictionParameters_) {}
+      frictionParameters_(rhs.frictionParameters_),
+      frictionLoadDependent_(rhs.frictionLoadDependent_) {}
 
 bool WbIdRneaConstraintCppAd::isActive(scalar_t time) const {
   return rows_ == Rows::Base || torqueWindow_->contains(time);
@@ -94,12 +91,13 @@ ad_vector_t WbIdRneaConstraintCppAd::constraintFunction(ad_scalar_t /*time*/,
   }
   const auto nj = static_cast<Eigen::Index>(mpcRobotModelADPtr_->getJointDim());
   ad_vector_t jointResidual = residual.tail(nj) - mpcRobotModelADPtr_->getJointTorques(input);
-  if (parameters.size() == nj + 1) {
-    // Coulomb friction opposing the joint velocity, smoothed: tau_motor = ID + f_c tanh(v / v_s).
-    const ad_vector_t jointVelocities = v.tail(nj);
-    for (Eigen::Index i = 0; i < nj; ++i) {
-      jointResidual(i) += parameters(i) * CppAD::tanh(jointVelocities(i) / parameters(nj));
+  if (parameters.size() > 0) {
+    // The motor torque also overcomes the joint friction: tau = ID + tau_f(v).
+    ad_vector_t tau_load;
+    if (frictionLoadDependent_) {
+      tau_load = pinocchio::computeGeneralizedGravity(model, data, q).tail(nj);
     }
+    jointResidual += computeFrictionCompensation<ad_scalar_t>(v.tail(nj), tau_load, parameters);
   }
   return jointResidual;
 }

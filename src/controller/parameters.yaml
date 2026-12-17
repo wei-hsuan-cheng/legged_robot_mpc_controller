@@ -152,14 +152,26 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
             the contact parent joint to the contact frame [x, y, z]", validation: {fixed_size<>: [3]}}
         rectangle: {type: double_array, default_value: [0.09, -0.09, 0.03, -0.03], description: "Contact rectangle
             in the contact frame [x_max, x_min, y_max, y_min]", validation: {fixed_size<>: [4]}}
-      jointArmature: {type: double_array, default_value: [], description: "Reflected rotor inertia of each MPC
+      rotorReflectedInertia: {type: double_array, default_value: [], description: "Reflected rotor inertia of each MPC
           joint [kg m^2], in robot.jointNames order; added on the joint diagonal by Pinocchio's RNEA/CRBA. Empty =
           none. Baked into the generated CppAD libraries: set codegen.recompileLibraries after changing it"}
-      jointFriction: {type: double_array, default_value: [], description: "Coulomb friction of each MPC joint [N m],
-          in robot.jointNames order, e.g. the MJCF frictionloss. The joint dynamics rows (and the inverse-dynamics
-          fallback) add f_c tanh(v / jointFrictionVelocity), so the planned motor torque overcomes it. Empty = none"}
-      jointFrictionVelocity: {type: double, default_value: 0.05, description: "Joint speed [rad/s] over which the
-          smoothed Coulomb friction reaches 76% of f_c (tanh(1))", validation: {gt: [0.0]}}
+      # Friction of each MPC joint, in robot.jointNames order; an empty array = zero. Law:
+      #   tau_f = (fc + kc*|g|) * tanh(v/coulombEpsilon) + fv*v + as*exp(-(v/vs)^2) * tanh(v/coulombEpsilon)
+      # The joint dynamics rows (and the inverse-dynamics fallback) add tau_f, so the planned motor torque overcomes it.
+      jointFriction:
+        coulombEpsilon: {type: double, default_value: 0.01, description: "Coulomb friction width epsilon in fc *
+            tanh(v / epsilon) [rad/s]. The MPC sees the slope fc / epsilon at rest: a small value is harder to solve",
+            validation: {gt: [0.0]}}
+        fc: {type: double_array, default_value: [], description: "Zero-load Coulomb friction coefficient [Nm], e.g. the
+            MJCF frictionloss"}
+        fv: {type: double_array, default_value: [], description: "Viscous friction coefficient [Nm/(rad/s)], e.g. the
+            MJCF joint damping"}
+        kc: {type: double_array, default_value: [], description: "Load-dependent Coulomb coefficient (dimensionless).
+            Multiplies the gravity torque |g(q)| [Nm], without contact forces"}
+        as: {type: double_array, default_value: [], description: "Stribeck amplitude [Nm]: friction above fc at low
+            speed"}
+        vs: {type: double_array, default_value: [], description: "Stribeck velocity [rad/s], > 0: width of the Stribeck
+            term. Empty = 0.2"}
     solver:
       sqp:
         nThreads: {type: int, default_value: 4, description: "Number of solver threads", validation: {gt: [0]}}

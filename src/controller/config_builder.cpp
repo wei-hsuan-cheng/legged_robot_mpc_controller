@@ -78,15 +78,17 @@ ocs2::humanoid::WbIdMpcInterface::Config buildWholeBodyInverseDynamicsMpcConfig(
     model.j_l_elbow_y_name = armSwingJoints[2];
     model.j_r_elbow_y_name = armSwingJoints[3];
   }
-  if (!p.model.jointArmature.empty()) {
-    checkJointArraySize(p.model.jointArmature, numJoints, "ocs2.model.jointArmature");
+  if (!p.model.rotorReflectedInertia.empty()) {
+    checkJointArraySize(p.model.rotorReflectedInertia, numJoints, "ocs2.model.rotorReflectedInertia");
   }
-  model.jointArmature = p.model.jointArmature;
-  if (!p.model.jointFriction.empty()) {
-    checkJointArraySize(p.model.jointFriction, numJoints, "ocs2.model.jointFriction");
-  }
-  model.jointFriction = p.model.jointFriction;
-  model.jointFrictionVelocity = p.model.jointFrictionVelocity;
+  model.rotorReflectedInertia = p.model.rotorReflectedInertia;
+  const auto& friction = p.model.jointFriction;
+  model.jointFriction.fc = friction.fc;
+  model.jointFriction.fv = friction.fv;
+  model.jointFriction.kc = friction.kc;
+  model.jointFriction.as = friction.as;
+  model.jointFriction.vs = friction.vs;
+  model.jointFriction.coulombEpsilon = friction.coulombEpsilon;
 
   auto& foot = model.footConstraintConfig;
   foot.positionErrorGain_z = p.constraints.footMotionEquality.positionErrorGain_z;

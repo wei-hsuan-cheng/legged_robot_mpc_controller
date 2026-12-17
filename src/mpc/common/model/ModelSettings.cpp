@@ -172,31 +172,20 @@ ModelSettings::ModelSettings(const Params& params, const std::string& urdfFile, 
     j_r_elbow_y_index = this->jointIndexMap.at(j_r_elbow_y_name);
   }
 
-  this->jointArmature = params.jointArmature;
-  if (!jointArmature.empty() && jointArmature.size() != mpc_joint_dim) {
-    throw std::invalid_argument("[ModelSettings] jointArmature needs one entry per MPC joint (" + std::to_string(mpc_joint_dim) +
-                                "), got " + std::to_string(jointArmature.size()));
+  this->rotorReflectedInertia = params.rotorReflectedInertia;
+  if (!rotorReflectedInertia.empty() && rotorReflectedInertia.size() != mpc_joint_dim) {
+    throw std::invalid_argument("[ModelSettings] rotorReflectedInertia needs one entry per MPC joint (" + std::to_string(mpc_joint_dim) +
+                                "), got " + std::to_string(rotorReflectedInertia.size()));
   }
-  for (const scalar_t armature : jointArmature) {
-    if (!std::isfinite(armature) || armature < 0.0) {
-      throw std::invalid_argument("[ModelSettings] jointArmature entries must be finite and non-negative");
+  for (const scalar_t inertia : rotorReflectedInertia) {
+    if (!std::isfinite(inertia) || inertia < 0.0) {
+      throw std::invalid_argument("[ModelSettings] rotorReflectedInertia entries must be finite and non-negative");
     }
   }
 
-  this->jointFriction = params.jointFriction;
-  this->jointFrictionVelocity = params.jointFrictionVelocity;
-  if (!jointFriction.empty() && jointFriction.size() != mpc_joint_dim) {
-    throw std::invalid_argument("[ModelSettings] jointFriction needs one entry per MPC joint (" + std::to_string(mpc_joint_dim) +
-                                "), got " + std::to_string(jointFriction.size()));
-  }
-  for (const scalar_t friction : jointFriction) {
-    if (!std::isfinite(friction) || friction < 0.0) {
-      throw std::invalid_argument("[ModelSettings] jointFriction entries must be finite and non-negative");
-    }
-  }
-  if (!jointFriction.empty() && !(std::isfinite(jointFrictionVelocity) && jointFrictionVelocity > 0.0)) {
-    throw std::invalid_argument("[ModelSettings] jointFrictionVelocity must be positive");
-  }
+  const auto& friction = params.jointFriction;
+  this->jointFriction = JointFriction::create(mpc_joint_dim, friction.fc, friction.fv, friction.kc, friction.as, friction.vs,
+                                              friction.coulombEpsilon);
 
   if (verbose) {
     std::cerr << " #### =============================================================================" << std::endl;

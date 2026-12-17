@@ -34,7 +34,7 @@ sweep:
                   inertia: {uniform: [-$level, $level]}}
     joint_friction:
       label: "joint Coulomb friction: every joint, uniform ±level"
-      levels: [0.25, 0.5, 0.75, 1.0]      # around the 0.1 N m the MPC models (jointFriction); ±100 %: 0 to 0.2 N m
+      levels: [0.25, 0.5, 0.75, 1.0]      # around the 0.1 N m the MPC models (jointFriction.fc); ±100 %: 0 to 0.2 N m
       model_error:
         joint_friction: {frictionloss: {uniform: [-$level, $level]}}
     joint_friction_high:

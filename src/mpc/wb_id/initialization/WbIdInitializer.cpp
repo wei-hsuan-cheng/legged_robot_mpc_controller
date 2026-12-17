@@ -49,10 +49,13 @@ vector_t WbIdInitializer::weightCompensatingInput(const vector_t& state, const c
     tau.noalias() -= jacobian.transpose() * mpcRobotModelPtr_->getContactWrench(input, c);
   }
   const auto& settings = mpcRobotModelPtr_->modelSettings;
-  const auto nj = static_cast<Eigen::Index>(settings.jointFriction.size());
-  for (Eigen::Index i = 0; i < nj; ++i) {
-    tau(model.nv - nj + i) += settings.jointFriction[static_cast<size_t>(i)] *
-                             std::tanh(v(model.nv - nj + i) / settings.jointFrictionVelocity);
+  if (settings.jointFriction.active()) {
+    const auto nj = static_cast<Eigen::Index>(mpcRobotModelPtr_->getJointDim());
+    vector_t tau_load;
+    if (settings.jointFriction.loadDependent()) {
+      tau_load = pinocchio::computeGeneralizedGravity(model, data, q).tail(nj);
+    }
+    tau.tail(nj) += computeFrictionCompensation<scalar_t>(v.tail(nj), tau_load, settings.jointFriction.getParameters());
   }
   mpcRobotModelPtr_->setJointTorques(input, tau.tail(static_cast<Eigen::Index>(mpcRobotModelPtr_->getJointDim())));
   return input;

@@ -151,7 +151,7 @@ For this separation, see [Molnar et al., Section IV-B1, Eqs. (4)-(5)](https://ar
 ### 3.2 Full-body inverse dynamics
 
 Let $S_j=[0_{6\times6}\ I_6]$ select the actuated coordinates, and let $J_{h,i}$ be the world-aligned six-dimensional Jacobian at tire center $i$.
-Define the armature-augmented mass matrix and smoothed joint friction:
+Define the mass matrix with the reflected rotor inertia (MuJoCo's `armature`) and the smoothed joint friction:
 
 $$
 M_A(q)=M_{\mathrm{rigid}}(q)+S_j^{\mathsf T}A_jS_j,
@@ -160,14 +160,15 @@ A_j=\operatorname{diag}(0.005,0.005,0.005,0.005,0.005,0.005),
 $$
 
 $$
-\tau_{f,j}(v)=f_{c,j}\tanh\left(\frac{\dot q_j}{v_s}\right),
-\qquad
-f_{c,j}=0.1\ \mathrm{Nm},
-\qquad
-v_s=0.05\ \mathrm{rad/s}.
+\tau_{f,j}(v)=\big(f_{c,j}+k_{c,j}\,|g_j(q)|\big)\tanh\left(\frac{\dot q_j}{\varepsilon}\right)+f_{v,j}\,\dot q_j
++a_{s,j}\,e^{-(\dot q_j/v_{s,j})^2}\tanh\left(\frac{\dot q_j}{\varepsilon}\right).
 $$
 
-The armature entries have units $\mathrm{kg\,m^2}$ and are set in the Pinocchio model before generating the inverse-dynamics libraries.
+This is a sliding friction law (Coulomb, load-dependent, viscous, Stribeck), implemented once in [JointFriction.h](../include/legged_robot_mpc_controller/mpc/common/model/JointFriction.h).
+Upkie sets only $f_{c,j}=0.1\ \mathrm{Nm}$ and $\varepsilon=0.05\ \mathrm{rad/s}$; viscous $f_v$, load-dependent $k_c$ and Stribeck $a_s, v_s$ are zero (off).
+$g_j(q)$ is the gravity torque without contact forces.
+
+The reflected inertia entries have units $\mathrm{kg\,m^2}$ and are set in the Pinocchio model before generating the inverse-dynamics libraries.
 The complete equality is:
 
 $$
@@ -182,7 +183,7 @@ The joint friction is an additional torque in the actuated rows, not a base fric
 The smooth model satisfies $\tau_f(0)=0$, so it does not reproduce MuJoCo's set-valued static friction exactly.
 The motivation is consistent with [Molnar et al., Section VI-D](https://arxiv.org/html/2511.19709v1#S6.SS4), which identifies omitted motor friction and rotor inertia as model discrepancies; that paper does not supply this branch's tanh law or its parameter values.
 For an explicit differentiable joint-friction model, see [Pyrhonen, Mikkola and Naets, Section 2.1, Eq. (10)](https://link.springer.com/article/10.1007/s11044-024-10017-1#Equ10).
-Their law contains Coulomb and viscous terms and uses $\tanh(4\dot q/v_s^{\mathrm{paper}})$; the present Coulomb-only law corresponds to $v_s^{\mathrm{paper}}=4v_s^{\mathrm{here}}$, not the same numerical transition parameter.
+Their law contains Coulomb and viscous terms and uses $\tanh(4\dot q/v_s^{\mathrm{paper}})$; the present Coulomb term corresponds to $v_s^{\mathrm{paper}}=4\varepsilon$, not the same numerical transition parameter.
 They write the opposing physical friction torque, whereas the positive $\tau_f$ on the left of our inverse-dynamics residual is the extra motor torque required to compensate it.
 See [parameter provenance](#92-friction-and-armature-parameter-provenance) for which values come from the MJCF and which are local numerical choices.
 
@@ -1108,8 +1109,8 @@ surged to twice the command, 1.0 m/s at 0.5 m/s, with the wheel torque at its li
 | Configuration, weights and wheel-angle masking | [config_builder.cpp](../src/controller/config_builder.cpp) |
 | OCP registration and activation | [WbIdMpcInterface.cpp](../src/mpc/wb_id/WbIdMpcInterface.cpp) |
 | Double-integrator propagation | [WbIdDynamics.cpp](../src/mpc/wb_id/dynamics/WbIdDynamics.cpp) |
-| Armature import | [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) |
-| RNEA and Coulomb friction | [WbIdRneaConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp) |
+| Reflected rotor inertia | [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) |
+| RNEA and joint friction | [WbIdRneaConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp), [JointFriction.h](../include/legged_robot_mpc_controller/mpc/common/model/JointFriction.h) |
 | Shared disk/contact geometry | [WheelContactKinematics.h](../include/legged_robot_mpc_controller/mpc/wb_id/model/WheelContactKinematics.h) |
 | Rolling, shared lateral and swing equalities | [WbIdWheelContactConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp) |
 | Relative base-motion residual | [BaseMotionTrackingCost.cpp](../src/mpc/common/cost/BaseMotionTrackingCost.cpp) |
@@ -1178,9 +1179,9 @@ MuJoCo treats [joint friction loss as a bounded dry-friction constraint](https:/
 
 | Parameter | Current value | Origin and selection status |
 | --- | --- | --- |
-| `model.jointArmature` | $0.005\ \mathrm{kg\,m^2}$ per actuator | Copied from MJCF; not swept for balance performance |
-| `model.jointFriction` | $0.1\ \mathrm{Nm}$ per actuator | Matches MJCF dry-friction magnitude; not a wheel-ground coefficient |
-| `model.jointFrictionVelocity` | $v_s=0.05\ \mathrm{rad/s}$ | Local differentiability/transition-width choice; no completed parameter sweep establishing an optimum is recorded |
+| `model.rotorReflectedInertia` | $0.005\ \mathrm{kg\,m^2}$ per actuator | Copied from MJCF; not swept for balance performance |
+| `model.jointFriction.fc` | $0.1\ \mathrm{Nm}$ per actuator | Matches MJCF dry-friction magnitude; not a wheel-ground coefficient |
+| `model.jointFriction.coulombEpsilon` | $\varepsilon=0.05\ \mathrm{rad/s}$ | Local differentiability/transition-width choice; no completed parameter sweep establishing an optimum is recorded |
 | Wheel `jointEffortPd.kd` | $0.05\ \mathrm{Nm\,s/rad}$ | Current light speed feedback; the proposed $0.3$ comparison remains unfinished |
 
 The handoff's motivation was zero-command creep of roughly $0.018\ \mathrm{m/s}$ before compensation, while planned wheel torques near $0.09\ \mathrm{Nm}$ were comparable to the simulator's friction magnitude.
@@ -1191,15 +1192,15 @@ No comparative optimum is claimed for the retained parameters.
 The numerical role of the smoothing width follows directly from the implemented law:
 
 $$
-\frac{\partial\tau_f}{\partial\dot q}=\frac{f_c}{v_s}\operatorname{sech}^2\left(\frac{\dot q}{v_s}\right),
+\frac{\partial\tau_f}{\partial\dot q}=\frac{f_c}{\varepsilon}\operatorname{sech}^2\left(\frac{\dot q}{\varepsilon}\right),
 \qquad
-\left.\frac{\partial\tau_f}{\partial\dot q}\right|_{0}=\frac{f_c}{v_s}=2\ \mathrm{Nm\,s/rad}.
+\left.\frac{\partial\tau_f}{\partial\dot q}\right|_{0}=\frac{f_c}{\varepsilon}=2\ \mathrm{Nm\,s/rad}.
 $$
 
 Thus the modeled friction behaves like a slope of $2\ \mathrm{Nm\,s/rad}$ near zero velocity, but this is not an additional low-level damping gain.
-At $|\dot q|=v_s$, the modeled torque is about $0.7616f_c$; at $2v_s$, it is about $0.9640f_c$.
-For a $55\ \mathrm{mm}$ wheel, $rv_s=0.00275\ \mathrm{m/s}$ is the corresponding circumferential speed scale for pure wheel spin, not a guaranteed base-speed deadband.
-Smaller $v_s$ approaches the discontinuous sign law more sharply but increases derivatives near zero; larger $v_s$ smooths optimization while undercompensating friction over a broader low-speed range.
+At $|\dot q|=\varepsilon$, the modeled torque is about $0.7616f_c$; at $2\varepsilon$, it is about $0.9640f_c$.
+For a $55\ \mathrm{mm}$ wheel, $r\varepsilon=0.00275\ \mathrm{m/s}$ is the corresponding circumferential speed scale for pure wheel spin, not a guaranteed base-speed deadband.
+Smaller $\varepsilon$ approaches the discontinuous sign law more sharply but increases derivatives near zero; larger $\varepsilon$ smooths optimization while undercompensating friction over a broader low-speed range.
 The present choice is an engineering compromise, not an identified Stribeck velocity or a published universal constant.
 
 
@@ -1210,25 +1211,25 @@ Keep simulator `frictionloss` and armature fixed when assessing the controller, 
 For hardware, use calibrated motor effort/current and measured joint motion under known loads; do not assume the simulator's $0.1\ \mathrm{Nm}$ matches the real actuator.
 Prefer contact-free joint sweeps or reliable contact-force measurements, because unmodeled contact loads, acceleration noise and incorrect inertia can be mistaken for friction.
 
-For a fixed candidate $v_s$, a simple nonnegative fit for each joint is:
+For a fixed candidate $\varepsilon$, a simple nonnegative fit for each joint is:
 
 $$
 y_{j,k}=\tau_{\mathrm{motor},j,k}^{\mathrm{meas}}-\tau_{\mathrm{ID},j,k},
 \qquad
 \hat f_{c,j}=\underset{f\geq0}{\operatorname{arg\,min}}\sum_k w_k
-\left[y_{j,k}-f\tanh\left(\frac{\dot q_{j,k}}{v_s}\right)\right]^2.
+\left[y_{j,k}-f\tanh\left(\frac{\dot q_{j,k}}{\varepsilon}\right)\right]^2.
 $$
 
 Here $\tau_{\mathrm{ID}}$ must already include the chosen armature, gravity, acceleration and known external loads, but exclude the friction term being fitted.
 Use actual total motor torque, including servo feedback, rather than only the MPC feedforward command.
-Asymmetric residuals or speed-dependent residuals can motivate a richer model, but asymmetry, viscous friction and Stribeck terms are not implemented by the current six-amplitude tanh configuration.
+Asymmetric residuals or speed-dependent residuals can motivate a richer model, of which viscous (`fv`), load-dependent (`kc`) and Stribeck (`as`, `vs`) terms are available in `model.jointFriction` but zero for Upkie; asymmetry is not implemented.
 Fit on one set of motions and validate on separate motions; do not absorb a wrong contact or rotor-inertia model into the fitted friction magnitude.
 
-After matching $f_c$, compare a small log-spaced set of $v_s$ values, for example $[0.02,0.05,0.1]\ \mathrm{rad/s}$, with all other settings fixed.
+After matching $f_c$, compare a small log-spaced set of $\varepsilon$ values, for example $[0.02,0.05,0.1]\ \mathrm{rad/s}$, with all other settings fixed.
 First assess zero-command drift and reversal behavior, then repeated $0.2\ \mathrm{m/s}$ roll/brake tests and the existing pitch-push sequence.
 Track per-wheel slip, base pitch, recovery time, torque saturation, planned/applied torque mismatch, equality residuals, solver failures and solve time.
 Only after selecting the friction-model width should wheel speed damping be compared, so the contributions of model compensation and feedback remain distinguishable.
-The current scalar $v_s$ is shared by all six joints; per-joint widths would require an implementation extension and are not silently supported by YAML arrays.
+The current scalar $\varepsilon$ is shared by all six joints; per-joint widths would require an implementation extension and are not silently supported by YAML arrays.
 
 
 ### 9.4 Other numerical settings are not paper constants

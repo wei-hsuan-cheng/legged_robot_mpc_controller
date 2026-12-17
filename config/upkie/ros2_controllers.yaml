@@ -148,11 +148,12 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           # Unused with wheelContact (no CoP rows); a nominal patch for the shared frame setup.
           rectangle: [0.01, -0.01, 0.01, -0.01]
         # MJCF joint armature (reflected rotor inertia), 16x the wheel's own spin inertia.
-        jointArmature: [0.005, 0.005, 0.005, 0.005, 0.005, 0.005]
+        rotorReflectedInertia: [0.005, 0.005, 0.005, 0.005, 0.005, 0.005]
         # MJCF joint frictionloss (Coulomb). Without it the MPC's small wheel torques are absorbed
         # by the friction and the robot creeps at constant speed instead of recovering a lean.
-        jointFriction: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
-        jointFrictionVelocity: 0.05
+        jointFriction:
+          coulombEpsilon: 0.05
+          fc: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
 
       mpc:
         solverType: sqp

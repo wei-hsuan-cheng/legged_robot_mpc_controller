@@ -1241,8 +1241,8 @@ Friction cone and torque/velocity limits are the existing terms.
 
 | Change | Where | Default (G1/H2 unaffected) |
 | --- | --- | --- |
-| Joint armature in the Pinocchio model (RNEA/CRBA include it) | `ocs2.model.jointArmature`, [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) | empty |
-| Coulomb joint friction `f_c tanh(v / v_s)` in the joint RNEA rows and the ID fallback | `ocs2.model.jointFriction`, `jointFrictionVelocity`, [WbIdRneaConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp) | empty (separate CppAD library name when on) |
+| Reflected rotor inertia in the Pinocchio model (`model.armature`; RNEA/CRBA include it) | `ocs2.model.rotorReflectedInertia`, [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) | empty |
+| Joint friction (Coulomb `fc tanh(v / eps)`, optional load-dependent, viscous and Stribeck terms) in the joint RNEA rows and the ID fallback | `ocs2.model.jointFriction` (`coulombEpsilon`, `fc`, `fv`, `kc`, `as`, `vs`), law in [JointFriction.h](../include/legged_robot_mpc_controller/mpc/common/model/JointFriction.h), [WbIdRneaConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp) | empty (separate CppAD library name when on) |
 | Wheel joints get +/-inf position bounds and must have zero posture weight | config builder, factory | only with `wheelContact` |
 | Arm-swing joints optional (robot without arms) | ModelSettings, builder | 4 names still required when arm swing is on |
 | `computeJointTorques` takes the contact frame names (was hard-coded `foot_l/r_contact`: out-of-range read and intermittent segfault on Upkie) | DynamicsHelperFunctions | humanoid names |
@@ -1280,7 +1280,7 @@ A wheeled pendulum balances near standstill with wheel torques of about 0.1 N m,
 The robot settled into lean + constant wheel speed + motor torque = friction torque, and an MPC without integral action replans the same thing every time.
 With the wheel friction removed from a test scene the creep was 0.002 m/s and the wheel torques about 0.
 
-**How friction enters the MPC.** The joint rows of the inverse-dynamics equality become `M a + h + f_c tanh(v / v_s) - tau - J^T W = 0` (`jointFriction` 0.1 N m, `jointFrictionVelocity` 0.05 rad/s), so the planned motor torque includes friction compensation and the policy feed-forward carries it.
+**How friction enters the MPC.** The joint rows of the inverse-dynamics equality become `M a + h + f_c tanh(v / eps) - tau - J^T W = 0` (`jointFriction.fc` 0.1 N m, `jointFriction.coulombEpsilon` 0.05 rad/s), so the planned motor torque includes friction compensation and the policy feed-forward carries it.
 `tanh(0) = 0`: static friction at standstill remains (a few mm of CoM deadband).
 
 **H2 does not model it.** H2's MJCF has friction loss 0.2 N m, armature 0.01 and damping 0.05, but its MPC models none of them.
@@ -1426,7 +1426,7 @@ The source-independent H2/G1 regression and broader wheel friction-versus-dampin
 - rclcpp rejects empty YAML lists (`fixedJointNames: []`): omit the key.
 - `pkill -f <pattern>` inside `bash -c` matches its own command line (the workspace path contains `ros2`); kill by PID.
 - Editing the parameter schema while a build runs leaves the generated header stale; rebuild after.
-- `jointArmature` is baked into the generated CppAD libraries (set `codegen.recompileLibraries` or clear `auto_generated/upkie` after changing it); `jointFriction` and the wheel gains are parameters.
+- `rotorReflectedInertia` is baked into the generated CppAD libraries (set `codegen.recompileLibraries` or clear `auto_generated/upkie` after changing it); the `jointFriction` coefficients and the wheel gains are parameters (friction on, off, or with `kc` selects a library of its own name).
 - Pass the gdb launch prefix as one argument: `--launch-prefix "gdb -batch -ex run -ex bt --args"`.
 - Old `mujoco_ros2_control` builds returned principal-inertia/COM twist alongside link pose; rebuild the simulator with the XBODY fix, not only the controller, and sanity-check rates against pose differences.
 

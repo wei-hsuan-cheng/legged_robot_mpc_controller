@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <unordered_map>
 #include <vector>
 
+#include "legged_robot_mpc_controller/mpc/common/model/JointFriction.h"
 #include "legged_robot_mpc_controller/mpc/common/model/Types.h"
 
 namespace ocs2::humanoid {
@@ -78,11 +79,13 @@ class ModelSettings {
     scalar_t contactRectangleScaleFactor = 1.0;
     // Rotor inertia reflected to each MPC joint [kg m^2], in MPC joint order; empty = none.
     // Pinocchio's RNEA and CRBA add it on the joint diagonal (model.armature).
-    std::vector<scalar_t> jointArmature;
-    // Coulomb friction of each MPC joint [N m], in MPC joint order; empty = none. The WB-ID
-    // joint dynamics rows add f_c tanh(v / jointFrictionVelocity).
-    std::vector<scalar_t> jointFriction;
-    scalar_t jointFrictionVelocity = 0.05;  // [rad/s]
+    std::vector<scalar_t> rotorReflectedInertia;
+    // Joint friction of each MPC joint, in MPC joint order; an empty array = zero. The WB-ID joint
+    // dynamics rows add it (JointFriction.h has the law and the units).
+    struct Friction {
+      std::vector<scalar_t> fc, fv, kc, as, vs;
+      scalar_t coulombEpsilon = 0.01;  // [rad/s]
+    } jointFriction;
   };
 
   ModelSettings(const Params& params, const std::string& urdfFile, const std::string& mpcName, bool verbose = false);
@@ -129,11 +132,10 @@ class ModelSettings {
   size_t j_l_elbow_y_index = 0;
   size_t j_r_elbow_y_index = 0;
 
-  // Rotor inertia per MPC joint [kg m^2]; empty = none.
-  std::vector<scalar_t> jointArmature;
-  // Coulomb friction per MPC joint [N m]; empty = none; smoothed as f_c tanh(v / jointFrictionVelocity).
-  std::vector<scalar_t> jointFriction;
-  scalar_t jointFrictionVelocity = 0.05;
+  // Rotor inertia reflected to each MPC joint [kg m^2]; empty = none.
+  std::vector<scalar_t> rotorReflectedInertia;
+  // Friction of the MPC joints; all zero = none.
+  JointFriction jointFriction;
 
   FootConstraintConfig footConstraintConfig;
 

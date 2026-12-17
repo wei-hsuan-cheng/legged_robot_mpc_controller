@@ -20,6 +20,7 @@
 #include <pinocchio/algorithm/frames.hpp>
 #include <pinocchio/algorithm/joint-configuration.hpp>
 #include <pinocchio/algorithm/kinematics.hpp>
+#include <pinocchio/algorithm/rnea.hpp>
 #include <pluginlib/class_list_macros.hpp>
 #include <yaml-cpp/yaml.h>
 
@@ -2170,15 +2171,15 @@ HumanoidWholeBodyInverseDynamicsMpcController::compute_mpc_joint_action(const oc
     vector_t tau = ocs2::humanoid::computeJointTorques<ocs2::scalar_t>(
       q, v, a.tail(static_cast<Eigen::Index>(control_model_->getJointDim())), foot_wrenches, *control_pinocchio_,
       contact_frame_names());
-    // The modelled joint Coulomb friction, as in the MPC's joint dynamics rows.
+    // The modelled joint friction, as in the MPC's joint dynamics rows.
     const auto& friction = mpc_interface_->modelSettings().jointFriction;
-    const auto nj = static_cast<Eigen::Index>(friction.size());
-    if (nj == tau.size()) {
-      const vector_t joint_velocities = v.tail(nj);
-      for (Eigen::Index i = 0; i < nj; ++i) {
-        tau(i) += friction[static_cast<size_t>(i)] *
-                  std::tanh(joint_velocities(i) / mpc_interface_->modelSettings().jointFrictionVelocity);
+    if (friction.active()) {
+      const auto nj = tau.size();
+      vector_t tau_load;
+      if (friction.loadDependent()) {
+        tau_load = pinocchio::computeGeneralizedGravity(control_pinocchio_->getModel(), control_pinocchio_->getData(), q).tail(nj);
       }
+      tau += ocs2::humanoid::computeFrictionCompensation<ocs2::scalar_t>(v.tail(nj), tau_load, friction.getParameters());
     }
     return tau;
   };

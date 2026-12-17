@@ -17,9 +17,10 @@ namespace ocs2::humanoid {
  * The whole-body inverse dynamics as a path equality constraint (Molnar et al., RA-L 2025;
  * Khazoom et al., RA-L 2024):
  *
- *   r(q, v, a, W, tau) = RNEA(q, v, a) - sum_c J_c(q)^T W_c - [0_6; tau_j]
+ *   r(q, v, a, W, tau) = RNEA(q, v, a) + [0_6; tau_f(v_j)] - sum_c J_c(q)^T W_c - [0_6; tau_j]
  *
- * with J_c the 6 x nv LOCAL_WORLD_ALIGNED Jacobian of contact frame c, matching the
+ * with the reflected rotor inertia inside RNEA (ModelSettings::rotorReflectedInertia), tau_f the joint
+ * friction (JointFriction.h), and J_c the 6 x nv LOCAL_WORLD_ALIGNED Jacobian of contact frame c, matching the
  * world-aligned [f; m] wrench convention the rest of the stack uses (computeJointTorques).
  *
  * Split by rows, as in both papers:
@@ -44,7 +45,7 @@ class WbIdRneaConstraintCppAd final : public StateInputConstraintCppAd {
 
   bool isActive(scalar_t time) const override;
   size_t getNumConstraints(scalar_t /*time*/) const override { return numConstraints_; }
-  //! Joint rows with Coulomb friction: [f_c per joint, smoothing velocity]; empty otherwise.
+  //! Joint rows with friction: JointFriction::getParameters(); empty otherwise.
   vector_t getParameters(scalar_t /*time*/, const PreComputation& /*preComputation*/) const override { return frictionParameters_; }
 
  private:
@@ -62,6 +63,7 @@ class WbIdRneaConstraintCppAd final : public StateInputConstraintCppAd {
   size_t numConstraints_;
   std::shared_ptr<const WbIdTorqueWindow> torqueWindow_;
   vector_t frictionParameters_;
+  bool frictionLoadDependent_ = false;
 };
 
 }  // namespace ocs2::humanoid
