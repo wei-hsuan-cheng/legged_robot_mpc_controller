@@ -26,7 +26,7 @@ The MJCF is the simulation reference, so the MPC URDF is generated from it rathe
 | Tire collision geoms `{left,right}_foot_collision` are a 64-sided convex prism mesh `tire_collision` (circumradius 0.055 m, half-width 0.022 m, same pose) instead of `cylinder` primitives | MuJoCo's cylinder-box collision never produces the edge contact of a tire meeting a step: see below |
 | **Enlarged wheels** (2026-11-22): tire radius 0.080 m (prism circumradius), width unchanged 0.044 m; visuals `tire_r80.stl` and `wheel_hub_r80.stl`; each wheel link 0.368806 kg with its COM and inertia (total 5.6811 kg) | A larger wheel on the same legs. The meshes and inertia come from [`upkie_wheel.py`](../../../meshes/robots/upkie/upkie_wheel.py) `--nominal-radius 80 --meshes . --inertial`: the reconstructed tire and the hub's rim moved 25 mm outward (tread profile, width and motor interface unchanged), hub + tire and the MJ5208 rotor at densities fitted to the original wheel link (479 and 8964 kg/m^3; the fit reproduces the original link's mass, COM and inertia within 7.7 %). The original `tire.stl` and `wheel_hub.stl` stay in the mesh folder |
 
-Joint armature (0.005 kg m^2), friction loss (0.1 N m), joint ranges, the non-wheel inertias and `noslip_iterations=4` are unchanged.
+Armature (0.005 kg m^2), friction loss (0.1 N m), joint ranges, the non-wheel inertias and `noslip_iterations=4` are unchanged.
 With the 0.080 m wheels the tire reaches the femur collision geometry once the knee folds past about 2.55 rad (clearance 18 mm at 2.4 rad, 5 mm at 2.5 rad), so the kneeling idle pose is hip -1.0 / knee -2.2 (was -1.3 / -2.4, which tips onto the knees with the knee pushed to 2.57 rad and the tire 5.6 mm into the femur), the stand-up plan's knee targets stay at 2.35 rad or less, and the lowest posture height is 0.125 m (knee 2.43 rad, the original wheels' 0.10 m posture).
 [`scene.xml`](../../../mujoco/robots/upkie/scene.xml) selects a 0.5 ms timestep, the [Upkie night background](../../../mujoco/common/backgrounds/background_night_upkie.xml) and the robot module, in the same composition style as H2.
 The background provides the unchanged flat-floor physics and H2-style studio appearance with lights aimed at `base`; `upkie.xml` owns the implicit-fast integrator and four no-slip iterations.
@@ -66,18 +66,18 @@ Regression coverage in [`test_upkie_urdf.py`](../../../../tests/test_upkie_urdf.
 
 - Wheels are scalar `revolute` joints with a +/-1e4 rad placeholder bound, so nq = nv = 12 with the MPC's Translation + SphericalZYX base. URDF `continuous` would give nq = 14.
 - The MPC masks wheel angles out of position limits and posture costs; the placeholder never acts as a bound.
-- Armature has no URDF field. The MPC sets it from `ocs2.model.rotorReflectedInertia`, and Pinocchio's RNEA and CRBA include it.
+- The reflected inertia (`armature`) has no URDF field. The MPC sets it from `ocs2.model.armature`, and Pinocchio's RNEA and CRBA include it.
 - Joint friction is configured separately through `ocs2.model.jointFriction` (`fc`, `coulombEpsilon`); the joint inverse-dynamics rows and execution fallback add smoothed Coulomb compensation, not MuJoCo's exact static-friction law.
 - An `imu` link sits at the MJCF `imu` site.
 
-Checked against MuJoCo over six random base poses and joint configurations, with armature 0.005 in the Pinocchio model:
+Checked against MuJoCo over six random base poses and joint configurations, with reflected inertia 0.005 in the Pinocchio model:
 
 | Quantity | Largest difference |
 | --- | --- |
 | Total mass | 0 (5.4605 kg both) |
 | Wheel body positions | 2.3e-9 m |
 | Joint gravity torques | 4.5e-9 N m |
-| Joint block of the mass matrix, with armature | 1.3e-10 |
+| Joint block of the mass matrix, with reflected inertia | 1.3e-10 |
 
 
 ## Joint conventions

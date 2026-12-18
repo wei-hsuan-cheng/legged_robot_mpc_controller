@@ -77,9 +77,9 @@ class ModelSettings {
     scalar_t contactRectangleYMin = 0.0;
     scalar_t contactRectangleYMax = 0.0;
     scalar_t contactRectangleScaleFactor = 1.0;
-    // Rotor inertia reflected to each MPC joint [kg m^2], in MPC joint order; empty = none.
+    // Reflected inertia of each MPC joint [kg m^2], in MPC joint order; empty = none.
     // Pinocchio's RNEA and CRBA add it on the joint diagonal (model.armature).
-    std::vector<scalar_t> rotorReflectedInertia;
+    std::vector<scalar_t> armature;
     // Joint friction of each MPC joint, in MPC joint order; an empty array = zero. The WB-ID joint
     // dynamics rows add it (JointFriction.h has the law and the units).
     struct Friction {
@@ -132,8 +132,8 @@ class ModelSettings {
   size_t j_l_elbow_y_index = 0;
   size_t j_r_elbow_y_index = 0;
 
-  // Rotor inertia reflected to each MPC joint [kg m^2]; empty = none.
-  std::vector<scalar_t> rotorReflectedInertia;
+  // Reflected inertia of each MPC joint [kg m^2]; empty = none.
+  std::vector<scalar_t> armature;
   // Friction of the MPC joints; all zero = none.
   JointFriction jointFriction;
 

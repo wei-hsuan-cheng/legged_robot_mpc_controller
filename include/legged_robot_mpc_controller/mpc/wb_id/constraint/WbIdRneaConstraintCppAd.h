@@ -19,7 +19,7 @@ namespace ocs2::humanoid {
  *
  *   r(q, v, a, W, tau) = RNEA(q, v, a) + [0_6; tau_f(v_j)] - sum_c J_c(q)^T W_c - [0_6; tau_j]
  *
- * with the reflected rotor inertia inside RNEA (ModelSettings::rotorReflectedInertia), tau_f the joint
+ * with the reflected inertia inside RNEA (ModelSettings::armature), tau_f the joint
  * friction (JointFriction.h), and J_c the 6 x nv LOCAL_WORLD_ALIGNED Jacobian of contact frame c, matching the
  * world-aligned [f; m] wrench convention the rest of the stack uses (computeJointTorques).
  *

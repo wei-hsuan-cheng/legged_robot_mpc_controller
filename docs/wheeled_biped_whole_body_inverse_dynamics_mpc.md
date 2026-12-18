@@ -151,7 +151,7 @@ For this separation, see [Molnar et al., Section IV-B1, Eqs. (4)-(5)](https://ar
 ### 3.2 Full-body inverse dynamics
 
 Let $S_j=[0_{6\times6}\ I_6]$ select the actuated coordinates, and let $J_{h,i}$ be the world-aligned six-dimensional Jacobian at tire center $i$.
-Define the mass matrix with the reflected rotor inertia (MuJoCo's `armature`) and the smoothed joint friction:
+Define the mass matrix with the reflected inertia (MuJoCo's `armature`) and the smoothed joint friction:
 
 $$
 M_A(q)=M_{\mathrm{rigid}}(q)+S_j^{\mathsf T}A_jS_j,
@@ -185,7 +185,7 @@ The motivation is consistent with [Molnar et al., Section VI-D](https://arxiv.or
 For an explicit differentiable joint-friction model, see [Pyrhonen, Mikkola and Naets, Section 2.1, Eq. (10)](https://link.springer.com/article/10.1007/s11044-024-10017-1#Equ10).
 Their law contains Coulomb and viscous terms and uses $\tanh(4\dot q/v_s^{\mathrm{paper}})$; the present Coulomb term corresponds to $v_s^{\mathrm{paper}}=4\varepsilon$, not the same numerical transition parameter.
 They write the opposing physical friction torque, whereas the positive $\tau_f$ on the left of our inverse-dynamics residual is the extra motor torque required to compensate it.
-See [parameter provenance](#92-friction-and-armature-parameter-provenance) for which values come from the MJCF and which are local numerical choices.
+See [parameter provenance](#92-friction-and-reflected-inertia-parameter-provenance) for which values come from the MJCF and which are local numerical choices.
 
 
 ### 3.3 Optimization problem
@@ -1109,7 +1109,7 @@ surged to twice the command, 1.0 m/s at 0.5 m/s, with the wheel torque at its li
 | Configuration, weights and wheel-angle masking | [config_builder.cpp](../src/controller/config_builder.cpp) |
 | OCP registration and activation | [WbIdMpcInterface.cpp](../src/mpc/wb_id/WbIdMpcInterface.cpp) |
 | Double-integrator propagation | [WbIdDynamics.cpp](../src/mpc/wb_id/dynamics/WbIdDynamics.cpp) |
-| Reflected rotor inertia | [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) |
+| Reflected inertia | [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) |
 | RNEA and joint friction | [WbIdRneaConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp), [JointFriction.h](../include/legged_robot_mpc_controller/mpc/common/model/JointFriction.h) |
 | Shared disk/contact geometry | [WheelContactKinematics.h](../include/legged_robot_mpc_controller/mpc/wb_id/model/WheelContactKinematics.h) |
 | Rolling, shared lateral and swing equalities | [WbIdWheelContactConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp) |
@@ -1165,12 +1165,12 @@ Paper locations refer to the linked arXiv versions; PDF page numbers are viewer 
 | One shared lateral equality | No exact reference established | [Common-basis average](../src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp#L212); local workaround requiring rank and per-wheel-slip validation |
 | Supporting versus swinging wheels | [Bjelonic et al., Whole-Body MPC and Online Gait Sequence Generation for Wheeled-Legged Robots, III-A4, Eqs. (5)-(6), PDF page 4](https://arxiv.org/pdf/2010.06322#page=4) | [Mode activation](../src/mpc/wb_id/constraint/WbIdWheelContactConstraintCppAd.cpp#L108); full spin dynamics retained here rather than their fixed-angle moving-contact simplification |
 | Tracking objective and fast inner servo | [Khazoom et al., Tailoring Solution Accuracy for Fast Whole-body Model Predictive Control of Legged Robots, II-B2 Eq. (3) and II-D3 Eq. (15)](https://arxiv.org/html/2407.10789v1) | [Configured costs/gains](../config/upkie/ros2_controllers.yaml#L181); Upkie weights and servo rates are local, and the QP solver here is HPIPM rather than their OSQP/ADMM |
-| Accounting for motor friction and rotor inertia | [Molnar et al., VI-D, sim-to-real discrepancies](https://arxiv.org/html/2511.19709v1#S6.SS4) and [MuJoCo joint armature semantics](https://mujoco.readthedocs.io/en/3.3.2/XMLreference.html#body-joint-armature) | [Model parameters](../config/upkie/ros2_controllers.yaml#L141); amplitudes match the imported simulator model, not identified hardware |
+| Accounting for motor friction and rotor inertia | [Molnar et al., VI-D, sim-to-real discrepancies](https://arxiv.org/html/2511.19709v1#S6.SS4) and [MuJoCo armature semantics](https://mujoco.readthedocs.io/en/3.3.2/XMLreference.html#body-joint-armature) | [Model parameters](../config/upkie/ros2_controllers.yaml#L141); amplitudes match the imported simulator model, not identified hardware |
 | Rolling-wheel state estimation | [Bledt et al., Cheetah 3, Section III-H](https://doi.org/10.1109/IROS.2018.8593885) two-stage filter; [Hosseini, Rodriguez and Behnke, Section IV-B, Eqs. (5)-(6), (10)](https://arxiv.org/abs/2211.11390) wheel adaptation | [updateRollingWheels](https://github.com/wei-hsuan-cheng/legged_robot_state_estimator/blob/main/src/linear_kf_floating_base_estimator.cpp#L462); state $[p;v]$ only, one tread-velocity and one height row per wheel, no driving-share or contact-position states ([estimation note, Section 12](wheeled_biped_state_estimation.md#12-relation-to-the-references)) |
 | Differentiable Coulomb friction | [Pyrhonen, Mikkola and Naets, System identification and force estimation of robotic manipulator using semirecursive multibody formulation, Section 2.1 Eq. (10), published online 2024](https://link.springer.com/article/10.1007/s11044-024-10017-1#Equ10) | [CppAD tanh term](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp#L98); no viscous term here and a different transition-scale convention |
 
 
-### 9.2 Friction and armature parameter provenance
+### 9.2 Friction and reflected inertia parameter provenance
 
 The upstream [mjlab_upkie MJCF at d789578, joint defaults](https://github.com/MarcDcls/mjlab_upkie/blob/d7895789a601943f78b3b9bcdc4def7b444f9913/src/mjlab_upkie/robot/upkie/robot.xml#L13) specifies `frictionloss="0.1"` and `armature="0.005"`.
 These values are preserved in the [local MJCF](../description/mujoco/robots/upkie/upkie.xml#L10) and copied into the MPC model parameters.
@@ -1179,7 +1179,7 @@ MuJoCo treats [joint friction loss as a bounded dry-friction constraint](https:/
 
 | Parameter | Current value | Origin and selection status |
 | --- | --- | --- |
-| `model.rotorReflectedInertia` | $0.005\ \mathrm{kg\,m^2}$ per actuator | Copied from MJCF; not swept for balance performance |
+| `model.armature` | $0.005\ \mathrm{kg\,m^2}$ per actuator | Copied from MJCF; not swept for balance performance |
 | `model.jointFriction.fc` | $0.1\ \mathrm{Nm}$ per actuator | Matches MJCF dry-friction magnitude; not a wheel-ground coefficient |
 | `model.jointFriction.coulombEpsilon` | $\varepsilon=0.05\ \mathrm{rad/s}$ | Local differentiability/transition-width choice; no completed parameter sweep establishing an optimum is recorded |
 | Wheel `jointEffortPd.kd` | $0.05\ \mathrm{Nm\,s/rad}$ | Current light speed feedback; the proposed $0.3$ comparison remains unfinished |
@@ -1207,7 +1207,7 @@ The present choice is an engineering compromise, not an identified Stribeck velo
 ### 9.3 How to calibrate and tune without hiding model error
 
 The following is a recommended future procedure, not an experiment already performed in this branch.
-Keep simulator `frictionloss` and armature fixed when assessing the controller, so making the simulated joint artificially frictionless does not count as a compensation improvement.
+Keep simulator `frictionloss` and `armature` fixed when assessing the controller, so making the simulated joint artificially frictionless does not count as a compensation improvement.
 For hardware, use calibrated motor effort/current and measured joint motion under known loads; do not assume the simulator's $0.1\ \mathrm{Nm}$ matches the real actuator.
 Prefer contact-free joint sweeps or reliable contact-force measurements, because unmodeled contact loads, acceleration noise and incorrect inertia can be mistaken for friction.
 
@@ -1220,7 +1220,7 @@ y_{j,k}=\tau_{\mathrm{motor},j,k}^{\mathrm{meas}}-\tau_{\mathrm{ID},j,k},
 \left[y_{j,k}-f\tanh\left(\frac{\dot q_{j,k}}{\varepsilon}\right)\right]^2.
 $$
 
-Here $\tau_{\mathrm{ID}}$ must already include the chosen armature, gravity, acceleration and known external loads, but exclude the friction term being fitted.
+Here $\tau_{\mathrm{ID}}$ must already include the chosen reflected inertia, gravity, acceleration and known external loads, but exclude the friction term being fitted.
 Use actual total motor torque, including servo feedback, rather than only the MPC feedforward command.
 Asymmetric residuals or speed-dependent residuals can motivate a richer model, of which viscous (`fv`), load-dependent (`kc`) and Stribeck (`as`, `vs`) terms are available in `model.jointFriction` but zero for Upkie; asymmetry is not implemented.
 Fit on one set of motions and validate on separate motions; do not absorb a wrong contact or rotor-inertia model into the fitted friction magnitude.

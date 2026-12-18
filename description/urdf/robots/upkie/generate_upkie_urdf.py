@@ -14,8 +14,8 @@ URDF `continuous` would make Pinocchio use a (cos, sin) pair, nq = 14 for nv = 1
 position bounds are a large symmetric placeholder; the MPC masks wheel angles out of the
 position limits and posture costs explicitly, so the value never acts as a bound.
 
-Joint armature and friction loss are MuJoCo joint properties with no URDF field; the MPC takes
-the armature from ocs2.model.rotorReflectedInertia and smoothed friction from ocs2.model.jointFriction.
+Armature and friction loss are MuJoCo joint properties with no URDF field; the MPC takes
+the reflected inertia from ocs2.model.armature and smoothed friction from ocs2.model.jointFriction.
 """
 
 import math

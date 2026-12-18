@@ -324,7 +324,7 @@ The early catches show large wheel-rolling/base-dynamics equality violations, an
 The user now explicitly approves prototyping an offline WB-ID trajectory optimization with knee and wheel contacts.
 The new prototype will use Pinocchio/CasADi automatic differentiation and an NLP solver, following Pinocchio's official `casadi-rnea` scalar conversion example, with contact phase/friction/actuator constraints; no hand-written rigid-body dynamics or finite-difference RNEA gradient is intended.
 The system Python Pinocchio package lacks `pinocchio.casadi`; a temporary host-only environment now contains CasADi and Pinocchio for a C++ symbolic-function generator, without changing the runtime ROS dependencies.
-The C++ Pinocchio/CasADi RNEA/FK generator builds successfully in `/tmp/codex_upkie_to_build`; its dynamic generalized forces match MuJoCo to about 1.5e-8 and its CoM to about 2.1e-10 m on four random sagittal states, with matching 0.005 joint armature.
+The C++ Pinocchio/CasADi RNEA/FK generator builds successfully in `/tmp/codex_upkie_to_build`; its dynamic generalized forces match MuJoCo to about 1.5e-8 and its CoM to about 2.1e-10 m on four random sagittal states, with matching 0.005 reflected inertia.
 The first successful offline WB-ID NLP uses full robot inertias projected onto symmetric sagittal motion, with paired knee/wheel forces, exact wheel-rolling coordinate elimination, knee rolling during support, friction bounds and torque bounds.
 It is not a full 3D contact-implicit planner: left/right release is simultaneous and the contact phases are prescribed, while their durations are optimized.
 IPOPT reaches an optimal solution with approximately 1.1e-8 maximum constraint violation in about 1.1 s of solve time (symbolic construction excluded).
@@ -1241,7 +1241,7 @@ Friction cone and torque/velocity limits are the existing terms.
 
 | Change | Where | Default (G1/H2 unaffected) |
 | --- | --- | --- |
-| Reflected rotor inertia in the Pinocchio model (`model.armature`; RNEA/CRBA include it) | `ocs2.model.rotorReflectedInertia`, [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) | empty |
+| Reflected inertia in the Pinocchio model (`model.armature`; RNEA/CRBA include it) | `ocs2.model.armature`, [createPinocchioModel.cpp](../src/mpc/common/model/createPinocchioModel.cpp) | empty |
 | Joint friction (Coulomb `fc tanh(v / eps)`, optional load-dependent, viscous and Stribeck terms) in the joint RNEA rows and the ID fallback | `ocs2.model.jointFriction` (`coulombEpsilon`, `fc`, `fv`, `kc`, `as`, `vs`), law in [JointFriction.h](../include/legged_robot_mpc_controller/mpc/common/model/JointFriction.h), [WbIdRneaConstraintCppAd.cpp](../src/mpc/wb_id/constraint/WbIdRneaConstraintCppAd.cpp) | empty (separate CppAD library name when on) |
 | Wheel joints get +/-inf position bounds and must have zero posture weight | config builder, factory | only with `wheelContact` |
 | Arm-swing joints optional (robot without arms) | ModelSettings, builder | 4 names still required when arm swing is on |
@@ -1426,7 +1426,7 @@ The source-independent H2/G1 regression and broader wheel friction-versus-dampin
 - rclcpp rejects empty YAML lists (`fixedJointNames: []`): omit the key.
 - `pkill -f <pattern>` inside `bash -c` matches its own command line (the workspace path contains `ros2`); kill by PID.
 - Editing the parameter schema while a build runs leaves the generated header stale; rebuild after.
-- `rotorReflectedInertia` is baked into the generated CppAD libraries (set `codegen.recompileLibraries` or clear `auto_generated/upkie` after changing it); the `jointFriction` coefficients and the wheel gains are parameters (friction on, off, or with `kc` selects a library of its own name).
+- `armature` is baked into the generated CppAD libraries (set `codegen.recompileLibraries` or clear `auto_generated/upkie` after changing it); the `jointFriction` coefficients and the wheel gains are parameters (friction on, off, or with `kc` selects a library of its own name).
 - Pass the gdb launch prefix as one argument: `--launch-prefix "gdb -batch -ex run -ex bt --args"`.
 - Old `mujoco_ros2_control` builds returned principal-inertia/COM twist alongside link pose; rebuild the simulator with the XBODY fix, not only the controller, and sanity-check rates against pose differences.
 

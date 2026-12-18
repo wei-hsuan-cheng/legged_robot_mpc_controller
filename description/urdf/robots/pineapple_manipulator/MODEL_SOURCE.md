@@ -24,7 +24,7 @@ The gripper slides are fixed in the URDF (mass lumped into the gripper case); th
 | Tire collision: the vendor cylinder (r 0.0925 m, half width 0.0175 m) replaced by a 64-sided convex prism `tire_collision` of the same size, in the `wheel` class (condim 3, friction 0.8, priority 1) | MuJoCo's cylinder-box collision misses the edge contact of a tire meeting a step (see the Upkie notes); the vendor geoms used the `collision` class (condim 1, friction 0.4) although a `wheel` class was defined for them |
 | Wheel body frames moved 9.7 mm along the axle to the tire centres (body pos, inertial and visual offsets compensated) | The MPC and the KF take one tire-centre offset for both wheels; the vendor tires sit at +-9.7 mm, mirrored. A shift along the spin axis changes nothing physically |
 
-Joint armature (0.004), damping (0.02) and friction loss (0.1) are the vendor `pinappleV3` class defaults, unchanged; the per-joint classes (`hip`, `thigh`, `calf`) are defined but not applied in the vendor file, which is kept as is.
+Armature (0.004), damping (0.02) and friction loss (0.1) are the vendor `pinappleV3` class defaults, unchanged; the per-joint classes (`hip`, `thigh`, `calf`) are defined but not applied in the vendor file, which is kept as is.
 
 The arm-equipped assembly now composes `description/mujoco/common/pineapple/` (chassis/legs) and `common/pineapple_arm/` (arm/gripper), with one shared scene module.
 The refactor preserves the original mass and dynamics; `pineapple` now names the arm-free chassis instead.

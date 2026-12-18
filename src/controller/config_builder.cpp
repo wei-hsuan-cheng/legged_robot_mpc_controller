@@ -78,10 +78,10 @@ ocs2::humanoid::WbIdMpcInterface::Config buildWholeBodyInverseDynamicsMpcConfig(
     model.j_l_elbow_y_name = armSwingJoints[2];
     model.j_r_elbow_y_name = armSwingJoints[3];
   }
-  if (!p.model.rotorReflectedInertia.empty()) {
-    checkJointArraySize(p.model.rotorReflectedInertia, numJoints, "ocs2.model.rotorReflectedInertia");
+  if (!p.model.armature.empty()) {
+    checkJointArraySize(p.model.armature, numJoints, "ocs2.model.armature");
   }
-  model.rotorReflectedInertia = p.model.rotorReflectedInertia;
+  model.armature = p.model.armature;
   const auto& friction = p.model.jointFriction;
   model.jointFriction.fc = friction.fc;
   model.jointFriction.fv = friction.fv;

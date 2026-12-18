@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
     p.contactFrameTranslation = vector3_t(0, 0, -.0312);
     p.contactRectangleXMin = p.contactRectangleYMin = -.01;
     p.contactRectangleXMax = p.contactRectangleYMax = .01;
-    p.rotorReflectedInertia.assign(6, .005);
+    p.armature.assign(6, .005);
     p.jointFriction.coulombEpsilon = .05;
     p.jointFriction.fc = {.1, .1, .1, .2, .1, .1};
     p.jointFriction.fv = {.02, 0, .03, .02, .05, .01};

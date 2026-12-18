@@ -160,8 +160,8 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         contactGeometry:
           # Unused with wheelContact (no CoP rows); a nominal patch for the shared frame setup.
           rectangle: [0.01, -0.01, 0.01, -0.01]
-        # MJCF joint armature and frictionloss (the vendor pinappleV3 class defaults).
-        rotorReflectedInertia: [0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004]
+        # MJCF armature and frictionloss (the vendor pinappleV3 class defaults).
+        armature: [0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004]
         jointFriction:
           coulombEpsilon: 0.05
           fc: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]

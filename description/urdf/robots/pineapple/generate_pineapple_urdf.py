@@ -15,8 +15,8 @@ two gripper fingers are unactuated slide joints in the MJCF; they are fixed here
 gripper case). The six arm joints stay revolute: the controller locks them (ocs2.model.fixedJointNames) and holds
 them at zero, the stowed pose. The arm-free pineapple omits those links and joints entirely.
 
-Joint armature, damping and friction loss are MuJoCo joint properties with no URDF field; the MPC takes the armature
-from ocs2.model.rotorReflectedInertia and smoothed friction from ocs2.model.jointFriction.
+Armature, damping and friction loss are MuJoCo joint properties with no URDF field; the MPC takes the reflected inertia
+from ocs2.model.armature and smoothed friction from ocs2.model.jointFriction.
 """
 
 import argparse

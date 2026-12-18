@@ -26,7 +26,7 @@ int main(int argc, char **argv) {
   const pinocchio::Model model = pinocchio::buildReducedModel(full, locked, pinocchio::neutral(full));
   if (model.nv != 14 || model.nq != 15) throw std::runtime_error("expected the eight-joint Pineapple leg model");
   pinocchio::Model armed = model;
-  // MJCF joint armature (pinappleV3 default) on the leg and wheel joints; regenerate after changing it.
+  // MJCF armature (pinappleV3 default) on the leg and wheel joints; regenerate after changing it.
   armed.armature.tail(8).setConstant(.004);
   for (int i = 0; i < armed.njoints; ++i) std::cout << i << " " << armed.names[i] << "\n";
   auto am = armed.cast<SX>();

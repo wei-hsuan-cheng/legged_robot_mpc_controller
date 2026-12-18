@@ -15,7 +15,7 @@ int main(int argc, char **argv) {
   pinocchio::Model model;
   pinocchio::urdf::buildModel(argv[1],pinocchio::JointModelFreeFlyer(),model);
   if(model.nv!=12 || model.nq!=13) throw std::runtime_error("expected the six-joint Upkie model");
-  // Match Upkie's MJCF and WB-ID model armature; regenerate after changing it.
+  // Match the reflected inertia of Upkie's MJCF and WB-ID model; regenerate after changing it.
   model.armature.tail(6).setConstant(.005);
   for(int i=0;i<model.njoints;++i) std::cout<<i<<" "<<model.names[i]<<"\n";
   auto am=model.cast<SX>();

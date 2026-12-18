@@ -172,14 +172,14 @@ ModelSettings::ModelSettings(const Params& params, const std::string& urdfFile, 
     j_r_elbow_y_index = this->jointIndexMap.at(j_r_elbow_y_name);
   }
 
-  this->rotorReflectedInertia = params.rotorReflectedInertia;
-  if (!rotorReflectedInertia.empty() && rotorReflectedInertia.size() != mpc_joint_dim) {
-    throw std::invalid_argument("[ModelSettings] rotorReflectedInertia needs one entry per MPC joint (" + std::to_string(mpc_joint_dim) +
-                                "), got " + std::to_string(rotorReflectedInertia.size()));
+  this->armature = params.armature;
+  if (!armature.empty() && armature.size() != mpc_joint_dim) {
+    throw std::invalid_argument("[ModelSettings] armature needs one entry per MPC joint (" + std::to_string(mpc_joint_dim) +
+                                "), got " + std::to_string(armature.size()));
   }
-  for (const scalar_t inertia : rotorReflectedInertia) {
+  for (const scalar_t inertia : armature) {
     if (!std::isfinite(inertia) || inertia < 0.0) {
-      throw std::invalid_argument("[ModelSettings] rotorReflectedInertia entries must be finite and non-negative");
+      throw std::invalid_argument("[ModelSettings] armature entries must be finite and non-negative");
     }
   }
 

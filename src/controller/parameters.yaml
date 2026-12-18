@@ -152,7 +152,7 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
             the contact parent joint to the contact frame [x, y, z]", validation: {fixed_size<>: [3]}}
         rectangle: {type: double_array, default_value: [0.09, -0.09, 0.03, -0.03], description: "Contact rectangle
             in the contact frame [x_max, x_min, y_max, y_min]", validation: {fixed_size<>: [4]}}
-      rotorReflectedInertia: {type: double_array, default_value: [], description: "Reflected rotor inertia of each MPC
+      armature: {type: double_array, default_value: [], description: "Reflected inertia of each MPC
           joint [kg m^2], in robot.jointNames order; added on the joint diagonal by Pinocchio's RNEA/CRBA. Empty =
           none. Baked into the generated CppAD libraries: set codegen.recompileLibraries after changing it"}
       # Friction of each MPC joint, in robot.jointNames order; an empty array = zero. Law:

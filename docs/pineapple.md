@@ -179,7 +179,7 @@ Upkie's method ([Upkie contact-aware stand-up](upkie_stand_up_optimization.md)) 
 
 | File | Role |
 | --- | --- |
-| `model.cpp` | Pinocchio RNEA, frames and CoM as CasADi functions (arm locked at zero, armature 0.004) |
+| `model.cpp` | Pinocchio RNEA, frames and CoM as CasADi functions (arm locked at zero, reflected inertia 0.004) |
 | `plan.py` | IPOPT trajectory optimisation, and a MuJoCo inverse-dynamics/CoM parity check (5 states) before it |
 | `feedback.py` | finite-horizon LQR tracking gains along the plan and the reversed plan; export |
 | `rollout.py` | seated idle spawn (deepest fold: thigh 1.65, calf -3.15 rad), servo and state layout |

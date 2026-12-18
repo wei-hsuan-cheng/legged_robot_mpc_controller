@@ -143,7 +143,7 @@ $$
 S_jr+\tau_f(q,v)-\tau_j=0,\qquad t<t_0+T_\tau.
 $$
 
-$\tau_f$ is the optional joint friction (`ocs2.model.jointFriction`), and $M(q)$ includes the optional reflected rotor inertia (`ocs2.model.rotorReflectedInertia`); see [Section 3.2 of the wheeled-biped formulation](./wheeled_biped_whole_body_inverse_dynamics_mpc.md#32-full-body-inverse-dynamics).
+$\tau_f$ is the optional joint friction (`ocs2.model.jointFriction`), and $M(q)$ includes the optional reflected inertia (`ocs2.model.armature`); see [Section 3.2 of the wheeled-biped formulation](./wheeled_biped_whole_body_inverse_dynamics_mpc.md#32-full-body-inverse-dynamics).
 Both default to zero, and G1 and H2 do not set them: $\tau_f=0$, and the generated library is the one without friction (`wb_id_rnea_joint`).
 
 For positive `ocs2.constraints.inverseDynamics.torqueConstraintNodes` $N_\tau$, $T_\tau=(N_\tau-\tfrac12)\Delta t_{\mathrm{SQP}}$.

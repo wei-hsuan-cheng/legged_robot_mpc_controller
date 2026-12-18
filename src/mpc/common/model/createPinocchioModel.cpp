@@ -174,12 +174,12 @@ PinocchioInterface createCustomPinocchioInterface(const std::string& urdfFilePat
     scalePinocchioModelInertia(model, totalMass, true);
   }
 
-  // Reflected rotor inertia: Pinocchio's RNEA/CRBA/ABA add armature * a on the joint diagonal.
+  // Reflected inertia: Pinocchio's RNEA/CRBA/ABA add armature * a on the joint diagonal.
   // The MPC joints are the model's last joints, in the same order as mpcModelJointNames.
-  if (!modelSettings.rotorReflectedInertia.empty()) {
-    const auto nj = static_cast<Eigen::Index>(modelSettings.rotorReflectedInertia.size());
+  if (!modelSettings.armature.empty()) {
+    const auto nj = static_cast<Eigen::Index>(modelSettings.armature.size());
     for (Eigen::Index i = 0; i < nj; ++i) {
-      model.armature(model.nv - nj + i) = modelSettings.rotorReflectedInertia[static_cast<size_t>(i)];
+      model.armature(model.nv - nj + i) = modelSettings.armature[static_cast<size_t>(i)];
     }
   }
 
