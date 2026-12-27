@@ -219,6 +219,11 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         qScaling: 1.0
         rScaling: 0.001
         terminalCostScaling: 1.0
+        # While a tire is in the air, scale the base height, pitch and roll weights below. Off: [0.5, 0.3, 0.2] let the
+        # base sag 8 cm and pitch 10 deg in a 0.35 s swing up a 6 cm step (stairs run v15).
+        steppingBasePose:
+          activate: false
+          scale: [0.5, 0.3, 0.2]
 
         # Q/Qf on x = [base pose, joint positions, base velocity, joint velocities].
         # Base pose: [x, y, z, yaw, pitch, roll]; base velocity: [vx, vy, vz, yaw rate, pitch rate, roll rate].
@@ -304,6 +309,11 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           velocityScaling: 1.0
           mu: 0.1
           delta: 1.0
+
+        # With terrain_perception:=true each stance tire stays on the tread the step planner gives (Grandia et al.,
+        # T-RO 2023): a landed tire does not roll back off a step, a waiting one not into the riser.
+        footholdRegions:
+          activate: $(var terrain_perception)
 
         # The tires' sideways span stays near the nominal 0.458 m in every mode: a stepping gait balances with the
         # body, not by catching it with ever wider footholds (seen in trot and at a step down).
@@ -394,7 +404,9 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         terrainPerception:
           activate: $(var terrain_perception)
           timeout: 0.5
-          maxStepHeight: 0.12
+          # Above the 125 mm stairs plus map noise: a stepping gait's swing (not a planned step) that lands higher than
+          # this keeps the flat landing height and runs the tire into the riser.
+          maxStepHeight: 0.16
           clearance: 0.03
           minSwingHeight: 0.06
           maxSwingHeight: 0.16
@@ -460,6 +472,25 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           balance: false
           lateralVelocity: 0.15
           roll: 0.12
+        # With terrain_perception:=true the tires roll in wheel drive and step only where the map has an edge: each
+        # step's timing, swing time, apex and landing come from the map (TerrainStepPlanner); trot only where edges
+        # are crowded (none: minEdgeSpacing 0).
+        stepPlanner:
+          activate: $(var terrain_perception)
+          # On one rolling tire the base is a point-foot inverted pendulum sideways (time constant sqrt(0.36 / 9.81)
+          # = 0.19 s): a 0.5 s swing at a 6 cm step threw the base off the other tire. Single support stays near the
+          # trot's 0.25 s; the higher steps get the faster tire instead.
+          minSwingTime: 0.25
+          maxSwingTime: 0.35
+          # Landing under the base, a longer swing lands nearer it; at 1.0 per second that chose 0.35 s, and Pineapple
+          # fell sideways on one tire at a step down (stairs runs v10, v16). The longer swing only where a step needs it.
+          swingTimeCost: 4.0
+          maxFootSpeed: 3.0
+          # The map shows a riser 3-5 cm early (its face's returns spread toward the sensor by the 2 cm range noise):
+          # land 6 cm past the mapped edge.
+          landingMargin: 0.06
+          # The treads (constraints.footholdRegions) keep the stance tires, not tracking holds.
+          stanceHoldWeight: 0.0
         transitions:
           minDwellTime: 0.2
           switchDelayHorizonFraction: 0.3

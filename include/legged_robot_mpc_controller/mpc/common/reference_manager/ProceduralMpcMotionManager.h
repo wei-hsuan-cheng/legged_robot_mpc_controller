@@ -30,8 +30,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #pragma once
 
+#include <deque>
+#include <optional>
+
 #include <limits>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -54,6 +58,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "legged_robot_mpc_controller/mpc/common/target/BasePoseTarget.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/SwitchedModelReferenceManager.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/TerrainGaitSupervisor.h"
+#include "legged_robot_mpc_controller/mpc/common/reference_manager/TerrainStepPlanner.h"
 
 namespace ocs2::humanoid {
 
@@ -165,6 +170,9 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
   void setTerrainGaitSettings(const TerrainGaitSettings& settings, scalar_t mapTimeout);
   /// The latest sensed terrain for the gait choice. Thread-safe.
   void setPerceivedTerrain(std::shared_ptr<const PerceivedTerrain> terrain);
+  /// Terrain-timed steps in the rest gait instead of the stepping gait for the terrain's edges (TerrainStepPlanner);
+  /// unknown or misaligned terrain still selects the stepping gait. Set before the MPC starts.
+  void setTerrainStepSettings(const TerrainStepSettings& settings);
 
   static bool transitionToFasterGait(const vector4_t& velCommandVec, const vector6_t& baseVelocity, const GaitModeStateConfig& cfg);
 
@@ -236,6 +244,36 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
   TerrainGaitSupervisor::Reason terrainGaitReason_{TerrainGaitSupervisor::Reason::None};
   /** Solver thread: whether the supervisor holds the stepping gait for this solve (logs its changes). */
   bool updateTerrainGait(scalar_t initTime, const vector_t& initState, const vector4_t& command);
+
+  // Terrain-timed steps: solver thread only. plannedSteps_ are the steps put in the schedule (latched or pending).
+  std::unique_ptr<TerrainStepPlanner> stepPlanner_;
+  bool crowdedEdges_{false};  // the last crowded() result, for the log
+  bool loggedTerrainStepping_{false};  // the supervisor's last logged decision
+  std::string loggedBlockReason_;
+  scalar_t loggedBlockTime_{-1e30};
+  scalar_t loggedRelaxTime_{-1e30};
+  std::vector<TerrainStepPlanner::Step> plannedSteps_;
+  std::array<std::optional<TerrainStepPlanner::Step>, 2> landedSteps_;  // each tire's last landed planned step
+  std::deque<std::pair<scalar_t, std::array<Eigen::Vector2d, 2>>> tireHistory_;  // contact points, last 2 s
+  //! The last step plan for display (odometry frame), written by runStepPlanner(). Solver thread only.
+  struct StepPlanDisplay {
+    scalar_t time{-1e30};
+    Eigen::Vector2d direction{1.0, 0.0};
+    std::array<Eigen::Vector2d, 2> tires{Eigen::Vector2d::Zero(), Eigen::Vector2d::Zero()};  // contact points
+    std::array<scalar_t, 2> grounds{0.0, 0.0};  // the ground under each tire (the MPC's)
+    std::vector<TerrainStepPlanner::Step> steps;
+    std::array<std::vector<TerrainStepPlanner::Region>, 2> regions;
+  };
+  StepPlanDisplay stepPlanDisplay_;
+  /** Solver thread: whether the map lets this solve plan terrain-timed steps. */
+  bool stepPlanningAllowed(scalar_t initTime);
+  std::array<scalar_t, 2> loggedLiftOff_{-1e30, -1e30};
+  /** Solver thread, in the rest gait: replans the steps not yet latched (none unless allowed) and splices them into
+   * the schedule. */
+  TerrainStepPlanner::Input stepPlannerInput(scalar_t initTime, const vector_t& initState,
+                                             const vector4_t& command);
+  void runStepPlanner(scalar_t initTime, scalar_t finalTime, const vector_t& initState, const vector4_t& command,
+                      bool allowed);
 };
 
 }  // namespace ocs2::humanoid

@@ -32,6 +32,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <legged_robot_mpc_controller/mpc/common/model/DynamicsHelperFunctions.h>
 
+#include <algorithm>
 #include <iostream>
 
 #include <pinocchio/algorithm/frames.hpp>
@@ -190,6 +191,15 @@ vector_t SwitchedModelReferenceManager::getDesiredState(const TargetTrajectories
                                                         const vector_t& state,
                                                         scalar_t time) const {
   vector_t xNominal = targetTrajectories.getDesiredState(time);
+  if (stepPlanning_ && useTerrainHeightEstimate_) {
+    // Terrain-timed steps: the base rides on the stance tires' ground as it is now (not the rate-limited estimate,
+    // which lags a step's rise) and moves ahead of the planned steps (TerrainStepPlanner::baseLift).
+    scalar_t ground = 0.0;
+    for (const scalar_t h : contactGroundHeights_) ground += h;
+    ground /= static_cast<scalar_t>(N_CONTACTS);
+    const scalar_t lift = TerrainStepPlanner::baseLift(plannedSteps_, time, plannedStepsTime_);
+    mpcRobotModelPtr_->adaptBasePoseHeight(xNominal, ground - previousGroundHeightEstimate_ + lift);
+  }
 
   if (armSwing_.enabled) {
     vector_t desiredJointAngles = mpcRobotModelPtr_->getJointAngles(xNominal);
@@ -379,6 +389,33 @@ void SwitchedModelReferenceManager::applyPerceivedTerrain(
   const auto& settings = terrainPerceptionSettings_;
   const auto& terrain = perceivedTerrain_.get();
   for (auto& footholds : perceivedFootholds_) footholds.clear();
+  // A planned step's tire stands at its landing until the pair's second step (one of the other tire that waited from
+  // this lift-off) has landed, plus plannedHoldTime_, and not past its own next lift-off.
+  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
+    const auto& swing = perceivedSwings_[foot];
+    holdEnd_[foot] = -1e30;
+    if (!swing.planned) continue;
+    scalar_t end = swing.touchdown + plannedHoldTime_;
+    for (const auto& step : plannedSteps_) {
+      if (step.foot != static_cast<int>(foot) && std::abs(step.waitFrom - swing.start) < 2e-3) {
+        end = std::max(end, step.touchDown + plannedHoldTime_);
+      }
+    }
+    for (size_t k = 0; k + 1 < schedule.modeSequence.size() && k < schedule.eventTimes.size(); ++k) {
+      if (schedule.eventTimes[k] > swing.touchdown + 1e-3 && modeNumber2StanceLeg(schedule.modeSequence[k])[foot] &&
+          !modeNumber2StanceLeg(schedule.modeSequence[k + 1])[foot]) {
+        end = std::min(end, schedule.eventTimes[k]);
+        break;
+      }
+    }
+    holdEnd_[foot] = end;
+    if (end > initTime && std::abs(holdLogged_[foot] - swing.touchdown) > 1e-6) {
+      holdLogged_[foot] = swing.touchdown;
+      std::cout << "[TerrainStep] t=" << initTime << " " << (foot == 0 ? "left" : "right") << " hold from "
+                << swing.touchdown << " to " << end << " at " << swing.foothold.transpose() << ", weight "
+                << plannedHoldWeight_ << std::endl;
+    }
+  }
   if (!terrain || !terrain->fresh(initTime, settings.timeout)) return;
   const auto feet = computeFeetPositions(initState);
   const vector2_t velocity = mpcRobotModelPtr_->getBaseComLinearVelocity(targets.getDesiredState(initTime)).head<2>();
@@ -458,15 +495,23 @@ void SwitchedModelReferenceManager::applyPerceivedTerrain(
       if (!trusted && !(takeoff <= initTime && std::abs(perceivedSwings_[foot].start - takeoff) <= 1e-6)) break;
       double landing = touchDown[foot][start] - swingConfig.touchDownHeightOffset;
       double height = swingHeights[start];
-      const vector2_t from = feet[foot].head<2>() + velocity * std::max(0.0, takeoff - initTime);
-      const vector2_t to = feet[foot].head<2>() + velocity * std::max(0.0, touchdown - initTime);
+      // a terrain-timed step (TerrainStepPlanner) lands where it was planned
+      const auto planned = std::find_if(plannedSteps_.begin(), plannedSteps_.end(), [&](const auto& step) {
+        return step.foot == static_cast<int>(foot) && std::abs(step.liftOff - takeoff) < 2e-3 &&
+               std::abs(step.touchDown - touchdown) < 2e-3;
+      });
+      const bool isPlanned = planned != plannedSteps_.end();
+      const vector2_t from = isPlanned ? planned->from
+                                       : vector2_t(feet[foot].head<2>() + velocity * std::max(0.0, takeoff - initTime));
+      const vector2_t to = isPlanned ? planned->to
+                                     : vector2_t(feet[foot].head<2>() + velocity * std::max(0.0, touchdown - initTime));
       const vector2_t ahead = (to - from).norm() > 1e-6 ? vector2_t((to - from).normalized()) : vector2_t::Zero();
       // the touchdown: as predicted, or the nearest point ahead along the path where the tire sits flat (behind only
       // if there is none): moved back from a riser the tire is parked against it, and the next stance rolls into it
       const vector2_t along = (to - from).norm() > 1e-6 ? ahead : heading;
       vector2_t foothold = to;
-      bool moved = false;
-      if (settings.footholdShift > 0.0 && around(to, along, Rest::Corner)) {
+      bool moved = isPlanned;
+      if (!isPlanned && settings.footholdShift > 0.0 && around(to, along, Rest::Corner)) {
         for (const double sign : {1.0, -1.0}) {
           for (double shift = terrain->resolution; shift <= settings.footholdShift + 1e-9 && !moved;
                shift += terrain->resolution) {
@@ -479,10 +524,14 @@ void SwitchedModelReferenceManager::applyPerceivedTerrain(
       }
       const auto contact = terrain->tireContactHeight(foothold, along, contactGroundOffset_);
       const auto maximum = terrain->maximumAlong(from, foothold + reach * ahead);
-      if (contact && maximum && std::abs(*contact + footDatum[foot] - ground) <= settings.maxStepHeight) {
+      const double scaling = std::min(1.0, (touchdown - takeoff) / swingConfig.swingTimeScale);
+      if (isPlanned && contact) {
+        // a planned step's apex and landing were optimized on the map: no other limits
+        landing = *contact + footDatum[foot];
+        height = planned->apex / std::max(scaling, 0.1);
+      } else if (contact && maximum && std::abs(*contact + footDatum[foot] - ground) <= settings.maxStepHeight) {
         landing = *contact + footDatum[foot];
         // step higher or lower: the apex clears the highest sensed point of the path, within the configured range
-        const double scaling = std::min(1.0, (touchdown - takeoff) / swingConfig.swingTimeScale);
         const double rise = *maximum + footDatum[foot] + settings.clearance - std::max(ground, landing);
         height = std::clamp(rise / std::max(scaling, 0.1), settings.minSwingHeight, settings.maxSwingHeight);
       }
@@ -490,8 +539,13 @@ void SwitchedModelReferenceManager::applyPerceivedTerrain(
       if (takeoff <= initTime) {
         auto& swing = perceivedSwings_[foot];
         if (std::abs(swing.start - takeoff) > 1e-6) {
-          swing = {takeoff, ground, landing, height, foothold, moved};
-          if (moved) {
+          swing = {takeoff, ground, landing, height, foothold, moved, feet[foot].head<2>(), isPlanned,
+                   isPlanned ? planned->xyStart : 0.1, isPlanned ? planned->xyEnd : 0.75, touchdown};
+          if (stepPlanning_) {
+            std::cout << "[TerrainStep] t=" << initTime << " " << (foot == 0 ? "left" : "right") << " swing "
+                      << takeoff << " -> " << touchdown << (isPlanned ? " planned" : " not planned") << std::endl;
+          }
+          if (moved && !isPlanned) {
             std::cout << "[TerrainFoothold] t=" << takeoff << " " << (foot == 0 ? "left" : "right")
                       << " touchdown moved " << (foothold - to).dot(along) << " m off a corner, landing " << landing
                       << " m" << std::endl;
@@ -504,7 +558,14 @@ void SwitchedModelReferenceManager::applyPerceivedTerrain(
         moved = swing.moved;
       }
       if (moved) {
-        perceivedFootholds_[foot].push_back({takeoff, touchdown, vector3_t(foothold.x(), foothold.y(), landing)});
+        const bool committed = takeoff <= initTime;
+        perceivedFootholds_[foot].push_back({takeoff, touchdown, vector3_t(foothold.x(), foothold.y(), landing),
+                                             committed ? perceivedSwings_[foot].from : from,
+                                             committed ? perceivedSwings_[foot].planned : isPlanned,
+                                             committed ? perceivedSwings_[foot].xyStart
+                                                       : (isPlanned ? planned->xyStart : 0.1),
+                                             committed ? perceivedSwings_[foot].xyEnd
+                                                       : (isPlanned ? planned->xyEnd : 0.75)});
       }
       swingHeights[start] = height;
       for (size_t k = start; k <= p; ++k) {
@@ -693,6 +754,25 @@ feet_array_t<vector3_t> SwitchedModelReferenceManager::computeFeetPositions(cons
 /******************************************************************************************************/
 /******************************************************************************************************/
 
+bool SwitchedModelReferenceManager::getFootholdRegion(size_t foot, scalar_t time, vector2_t& direction, scalar_t& lo,
+                                                      scalar_t& hi) const {
+  if (foot >= 2 || !getContactFlags(time)[foot]) return false;
+  std::lock_guard<std::mutex> lock(footholdRegionMutex_);
+  for (const auto& region : footholdRegions_[foot]) {
+    if (time >= region.start && time <= region.end) {
+      direction = footholdRegionDirection_;
+      lo = region.lo;
+      hi = region.hi;
+      return true;
+    }
+  }
+  return false;
+}
+
+/******************************************************************************************************/
+/******************************************************************************************************/
+/******************************************************************************************************/
+
 bool SwitchedModelReferenceManager::getSwingFootholdReference(size_t foot,
                                                               scalar_t time,
                                                               vector3_t& positionReference,
@@ -703,8 +783,38 @@ bool SwitchedModelReferenceManager::getSwingFootholdReference(size_t foot,
       if (time >= foothold.start && time <= foothold.end) {
         positionReference = foothold.position;
         trackingWeight = terrainPerceptionSettings_.footholdWeight;
+        if (foothold.planned) {
+          // a planned step's tire moves along its track in the phases the planner chose (up first, or forward first)
+          const scalar_t phase = (time - foothold.start) / std::max(foothold.end - foothold.start, 1e-6);
+          const scalar_t a =
+              std::clamp((phase - foothold.xyStart) / std::max(foothold.xyEnd - foothold.xyStart, 1e-3), 0.0, 1.0);
+          positionReference.head<2>() = foothold.from + a * a * (3.0 - 2.0 * a) * (foothold.position.head<2>() -
+                                                                                  foothold.from);
+          trackingWeight = plannedStepWeight_;
+        }
         return true;
       }
+    }
+  }
+  // A pair's tires stand while the base vaults over one and is caught over the other (TerrainStepPlanner): the second
+  // tire at its lift-off point from the first one's lift-off, each landed tire at its landing until the pair is done.
+  // Rolling is free in the MPC's model and it does not know the step's edge: without this it rolled a landed tire back
+  // off the tread to stand under the base (Grandia et al., T-RO 2023, keep a stance foot on its segmented plane by a
+  // constraint; this is the same intent as a reference).
+  if (foot < perceivedSwings_.size()) {
+    const auto& swing = perceivedSwings_[foot];
+    if (plannedHoldWeight_ > 0.0 && swing.planned && time > swing.touchdown && time <= holdEnd_[foot]) {
+      positionReference << swing.foothold, swing.landing;
+      trackingWeight = plannedHoldWeight_;
+      return true;
+    }
+  }
+  for (const auto& step : plannedSteps_) {
+    if (plannedHoldWeight_ > 0.0 && step.foot == static_cast<int>(foot) && step.waitFrom <= time &&
+        time < step.liftOff) {
+      positionReference << step.from, contactGroundHeights_[foot];
+      trackingWeight = plannedHoldWeight_;
+      return true;
     }
   }
   // Terrain-aware plans win: they encode real geometry, whereas the capture-point

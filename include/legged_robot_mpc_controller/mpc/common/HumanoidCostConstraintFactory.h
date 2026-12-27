@@ -63,6 +63,7 @@ class HumanoidCostConstraintFactory {
     matrix_t QFinal;  // (stateDim x stateDim) terminal state cost matrix (unscaled)
     matrix_t baseMotionQ;       // (12 x 12) base pose/motion tracking cost matrix
     matrix_t baseMotionQFinal;  // (12 x 12) terminal base pose/motion tracking cost matrix
+    vector3_t steppingBasePoseScale{vector3_t::Ones()};  // [z, pitch, roll] weight factors while a tire is in the air
     // Arm joint-tracking term (subset of the joint block, addressed by joint-block index).
     std::vector<size_t> armJointIndices;
     matrix_t armJointQ;       // (nArm x nArm) running arm joint-position tracking cost matrix

@@ -14,6 +14,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 #include <legged_robot_mpc_controller/mpc/common/reference_manager/ProceduralMpcMotionManager.h>
 
@@ -60,6 +61,7 @@ public:
     const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
     const std::string& mpc_targets_topic,
     std::vector<std::string> tracked_arm_joint_names);
+  /// Also publishes the step plan (treads, landings, edges, swing arcs) on /performance_visualization/stepPlan.
   void subscribeTerrain(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
                         const std::string& topic, const std::string& frame);
 
@@ -70,6 +72,12 @@ private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr gait_subscription_;
   rclcpp::Subscription<ocs2_msgs::msg::MpcTargets>::SharedPtr mpc_targets_subscription_;
   rclcpp::Subscription<grid_map_msgs::msg::GridMap>::SharedPtr terrain_subscription_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr step_plan_publisher_;
+  rclcpp::Clock::SharedPtr step_plan_clock_;
+  std::string step_plan_frame_;
+  ocs2::scalar_t step_plan_published_time_{-1e30};
+  /// Solver thread, after the plan: the step plan as markers, at 10 Hz of solver time.
+  void publishStepPlan(ocs2::scalar_t initTime);
   std::vector<std::string> tracked_arm_joint_names_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;

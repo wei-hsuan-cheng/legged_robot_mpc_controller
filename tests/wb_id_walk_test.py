@@ -214,6 +214,8 @@ def main():
     parser.add_argument("--prefix", default="/tmp/wb_id_walk")
     parser.add_argument("--config", type=Path, help="Controller YAML (default: config/<robot-name>/ros2_controllers.yaml)")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=JSON", help="Override a dotted controller parameter in a temporary YAML")
+    parser.add_argument("--set-estimator", action="append", default=[], metavar="KEY=JSON",
+                        help="Override an existing dotted parameter of --estimator's section, e.g. wheel.slipGate=0.15")
     parser.add_argument("--launch-arg", action="append", default=[], metavar="NAME:=VALUE",
                         help="Extra robot.launch.py argument, e.g. initial_pose_file:=/abs/my_pose.yaml")
     args = parser.parse_args()
@@ -261,6 +263,15 @@ def main():
             parent = parent[part]
         if parts[-1] not in parent and declared is None:
             parser.error(f"Unknown parameter: {key}")
+        parent[parts[-1]] = json.loads(value)
+    for entry in args.set_estimator:
+        key, value = entry.split("=", 1)
+        parts = key.split(".")
+        parent = config.get(args.estimator, {}).get("ros__parameters", {})
+        for part in parts[:-1]:
+            parent = parent.get(part, {}) if isinstance(parent, dict) else {}
+        if not isinstance(parent, dict) or parts[-1] not in parent:
+            parser.error(f"Unknown {args.estimator} parameter: {key}")
         parent[parts[-1]] = json.loads(value)
     args.height = float(params["ocs2"]["reference"]["defaultBaseHeight"]) if args.height is None else args.height
     previous_time = -1.0

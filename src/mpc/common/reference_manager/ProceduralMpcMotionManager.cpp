@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -306,6 +307,17 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
 
   const bool terrainStepping = targetMode == TargetMode::BaseTwist && updateTerrainGait(initTime, initState,
                                                                                          filteredVelCommand);
+  // Terrain-timed steps in the rest gait replace the stepping gait for the map's edges; unknown terrain, a map that
+  // slid with the odometry or edges too close to roll between still select the stepping gait.
+  const bool crowded = stepPlanner_ && targetMode == TargetMode::BaseTwist &&
+                       stepPlanner_->crowded(stepPlannerInput(initTime, initState, filteredVelCommand));
+  if (stepPlanner_ && crowded != crowdedEdges_) {
+    crowdedEdges_ = crowded;
+    std::cout << "[TerrainStep] t=" << initTime
+              << (crowded ? " crowded edges: stepping gait" : " edges apart: planned steps") << std::endl;
+  }
+  const bool planSteps = stepPlanner_ && targetMode == TargetMode::BaseTwist && stepPlanningAllowed(initTime) &&
+                         (!terrainStepping || terrainGaitReason_ == TerrainGaitSupervisor::Reason::Edge) && !crowded;
   if (!requestedGait.empty()) {
     // An explicitly requested template overrides the velocity ladder while it is set.
     currentGaitMode_ = 0;
@@ -317,7 +329,7 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
     currentGaitMode_ = 0;
     currentGaitCommand_ = gaitModeStates_[0].gaitCommand;
     lastGaitChangeTime_ = initTime;
-  } else if (terrainStepping) {
+  } else if (terrainStepping && !planSteps) {
     // The terrain or the robot's balance asks for steps; the ladder resumes from its first rung afterwards.
     terrainGaitActive_ = true;
     currentGaitMode_ = 0;
@@ -370,6 +382,15 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
                                             gaitSwitchDelayHorizonFraction_);
     lastGaitCommand_ = currentGaitCommand_;
   }
+  if (stepPlanner_ && targetMode == TargetMode::BaseTwist && !requestedGaitActive_ && !terrainGaitActive_ &&
+      currentGaitCommand_ == restGait_) {
+    runStepPlanner(initTime, finalTime, initState, filteredVelCommand, planSteps);
+  } else if (stepPlanner_) {
+    // treads only from a plan; another gait's swings cross terrain the planner did not look at
+    switchedModelReferenceManagerPtr_->setFootholdRegions({}, vector2_t::UnitX());
+    landedSteps_ = {};
+    tireHistory_.clear();
+  }
 }
 
 /******************************************************************************************************/
@@ -394,6 +415,191 @@ void ProceduralMpcMotionManager::setPerceivedTerrain(std::shared_ptr<const Perce
   perceivedTerrain_ = std::move(terrain);
 }
 
+void ProceduralMpcMotionManager::setTerrainStepSettings(const TerrainStepSettings& settings) {
+  if (!settings.enabled) {
+    stepPlanner_.reset();
+    return;
+  }
+  if (!terrainGait_) {
+    throw std::invalid_argument("[ProceduralMpcMotionManager] terrain-timed steps need the terrain gait supervisor");
+  }
+  stepPlanner_ = std::make_unique<TerrainStepPlanner>(settings);
+  switchedModelReferenceManagerPtr_->setStepPlanning(true);
+}
+
+bool ProceduralMpcMotionManager::stepPlanningAllowed(scalar_t initTime) {
+  std::shared_ptr<const PerceivedTerrain> terrain;
+  {
+    std::lock_guard<std::mutex> lock(perceivedTerrainMutex_);
+    terrain = perceivedTerrain_;
+  }
+  return terrain && terrain->fresh(initTime, terrainMapTimeout_) &&
+         switchedModelReferenceManagerPtr_->perceivedTerrainTrusted(initTime);
+}
+
+TerrainStepPlanner::Input ProceduralMpcMotionManager::stepPlannerInput(scalar_t initTime, const vector_t& initState,
+                                                                       const vector4_t& command) {
+  TerrainStepPlanner::Input input;
+  input.time = initTime;
+  {
+    std::lock_guard<std::mutex> lock(perceivedTerrainMutex_);
+    input.terrain = perceivedTerrain_;
+  }
+  const auto feet = switchedModelReferenceManagerPtr_->computeFeetPositions(initState);
+  for (size_t foot = 0; foot < 2 && foot < feet.size(); ++foot) input.tires[foot] = feet[foot].head<2>();
+  const scalar_t yaw = mpcRobotModelPtr_->getBaseOrientationEulerZYX(initState)(0);
+  const vector2_t heading(std::cos(yaw), std::sin(yaw));
+  input.direction = command(0) >= 0.0 ? heading : vector2_t(-heading);
+  // The faster of the command and the base: a base running ahead of the command (it surges once a tire is up) must
+  // not carry the other tire into its riser before the lift-off the command's pace would give.
+  const vector2_t velocity = mpcRobotModelPtr_->getBaseComLinearVelocity(initState).head<2>();
+  input.commandSpeed = std::abs(command(0));
+  input.baseSpeed = velocity.dot(input.direction);
+  input.speed = std::max(input.commandSpeed, input.baseSpeed);
+  input.radius = switchedModelReferenceManagerPtr_->getContactGroundOffset();
+  input.base = mpcRobotModelPtr_->getBasePose(initState).head<2>();
+  input.height = command(2);  // the commanded base height
+  return input;
+}
+
+void ProceduralMpcMotionManager::runStepPlanner(scalar_t initTime, scalar_t finalTime, const vector_t& initState,
+                                                const vector4_t& command, bool allowed) {
+  const auto& settings = stepPlanner_->settings();
+  TerrainStepPlanner::Input input = stepPlannerInput(initTime, initState, command);
+
+  // A planned step that has landed starts its tire's tread (the treads keep it from rolling back off the step).
+  for (const auto& step : plannedSteps_) {
+    if (step.touchDown <= initTime && step.edge.rise != 0.0 &&
+        (!landedSteps_[step.foot] || step.touchDown > landedSteps_[step.foot]->touchDown)) {
+      landedSteps_[step.foot] = step;
+      landedSteps_[step.foot]->to = input.tires[step.foot];  // where it landed
+    }
+  }
+  input.landed = landedSteps_;
+  if (tireHistory_.empty() || initTime > tireHistory_.back().first + 0.005) {
+    tireHistory_.emplace_back(initTime, input.tires);
+  }
+  while (!tireHistory_.empty() && tireHistory_.front().first < initTime - 2.0) tireHistory_.pop_front();
+  input.history.assign(tireHistory_.begin(), tireHistory_.end());
+  // Swings of the schedule that lift off within latchTime, or are in flight, stay: the solver already acts on them.
+  // A pair's second step is final with its first (its double support decided once, from the prediction then): moved
+  // later at every plan while the base waits, the solver would never move the base for it.
+  const ModeSchedule schedule = gaitSchedulePtr_->getCurrentModeSchedule();
+  scalar_t start = initTime + settings.minLeadTime;
+  const size_t phases = schedule.modeSequence.size();
+  const auto final = [&](const TerrainStepPlanner::Step& step) {
+    return step.liftOff < initTime + settings.latchTime || step.waitFrom < initTime + settings.latchTime;
+  };
+  std::vector<TerrainStepPlanner::Step> pending;  // the planned steps after the latched ones
+  for (const auto& step : plannedSteps_) {
+    if (!final(step)) pending.push_back(step);
+  }
+  bool foreign = false;  // a later swing that is no planned step (another gait's): the schedule is respliced
+  for (size_t foot = 0; foot < 2; ++foot) {
+    for (size_t p = 0; p < phases; ++p) {
+      if (modeNumber2StanceLeg(schedule.modeSequence[p])[foot]) continue;
+      const size_t first = p;
+      while (p + 1 < phases && !modeNumber2StanceLeg(schedule.modeSequence[p + 1])[foot]) ++p;
+      const scalar_t liftOff = first == 0 ? -1e30 : schedule.eventTimes[first - 1];
+      const scalar_t touchDown = p < schedule.eventTimes.size() ? schedule.eventTimes[p] : 1e30;
+      if (touchDown <= initTime) continue;
+      const auto match = std::find_if(plannedSteps_.begin(), plannedSteps_.end(), [&](const auto& step) {
+        return step.foot == static_cast<int>(foot) && std::abs(step.liftOff - liftOff) < 1e-3;
+      });
+      if (liftOff >= initTime + settings.latchTime && (match == plannedSteps_.end() || !final(*match))) {
+        foreign = foreign || std::none_of(pending.begin(), pending.end(), [&](const auto& step) {
+          return step.foot == static_cast<int>(foot) && std::abs(step.liftOff - liftOff) < 1e-3;
+        });
+        continue;
+      }
+      TerrainStepPlanner::Step kept;
+      if (match != plannedSteps_.end()) {
+        kept = *match;
+        if (std::abs(loggedLiftOff_[foot] - liftOff) > 1e-3) {
+          loggedLiftOff_[foot] = liftOff;
+          std::cout << "[TerrainStep] t=" << initTime << " " << (foot == 0 ? "left" : "right") << " lift-off "
+                    << kept.liftOff << " at (" << kept.from.x() << ", " << kept.from.y() << "), touchdown "
+                    << kept.touchDown << " at (" << kept.to.x() << ", " << kept.to.y() << "): edge "
+                    << kept.edge.rise << " m at (" << kept.edgePoint.x() << ", " << kept.edgePoint.y() << ")"
+                    << (kept.late ? ", late" : "") << (kept.pinsOther ? ", the other tire stands" : "")
+                    << (kept.waitFrom < kept.liftOff ? ", stood from " + std::to_string(kept.waitFrom) : "")
+                    << std::endl;
+        }
+      } else {  // a swing of another gait: it lands where the rolling base carries it, at the height it left
+        kept.foot = static_cast<int>(foot);
+        kept.liftOff = liftOff;
+        kept.touchDown = touchDown;
+        kept.from = input.tires[foot];
+        kept.to = input.tires[foot] + input.speed * std::max(0.0, touchDown - initTime) * input.direction;
+        const auto height = input.terrain ? input.terrain->tireContactHeight(kept.from, input.direction, input.radius)
+                                          : std::optional<double>{};
+        kept.liftOffHeight = kept.landingHeight = height.value_or(0.0);
+      }
+      input.latched.push_back(kept);
+      start = std::max(start, std::min(touchDown, finalTime));
+    }
+  }
+
+  input.previous = pending;
+  const auto plan = allowed ? stepPlanner_->plan(input) : TerrainStepPlanner::Plan{};
+  const auto& fresh = plan.steps;
+  if (plan.blocked && (plan.reason != loggedBlockReason_ || initTime > loggedBlockTime_ + 1.0)) {
+    loggedBlockReason_ = plan.reason;
+    loggedBlockTime_ = initTime;
+    std::cout << "[TerrainStep] t=" << initTime << " blocked " << plan.blockedDistance << " m ahead: " << plan.reason
+              << std::endl;
+  }
+  if (plan.relaxed && initTime > loggedRelaxTime_ + 1.0) {
+    loggedRelaxTime_ = initTime;
+    std::cout << "[TerrainStep] t=" << initTime << " a pair's second step is out of the legs' reach; kept, since its "
+              << "tire cannot stay behind the edge" << std::endl;
+  }
+  // The schedule is respliced only when the steps or their timing changed (the planner keeps a step's timing within
+  // timingTolerance); their landings, apexes and treads follow the map at every plan.
+  bool changed = foreign || fresh.size() != pending.size();
+  for (size_t k = 0; !changed && k < fresh.size(); ++k) {
+    changed = fresh[k].foot != pending[k].foot || std::abs(fresh[k].liftOff - pending[k].liftOff) > 1e-3 ||
+              std::abs(fresh[k].touchDown - pending[k].touchDown) > 1e-3;
+  }
+  if (changed) {
+    if (fresh.empty()) {
+      gaitSchedulePtr_->insertModeSequenceTemplate(gaitMap_.at(restGait_), start, finalTime);
+    } else {
+      std::vector<scalar_t> times{0.0};
+      std::vector<size_t> modes;
+      scalar_t end = start;
+      for (const auto& step : fresh) {
+        if (step.liftOff > end + 1e-3) {
+          modes.push_back(ModeNumber::STANCE);
+          times.push_back(step.liftOff - start);
+        }
+        modes.push_back(step.foot == 0 ? ModeNumber::RF : ModeNumber::LF);
+        times.push_back(step.touchDown - start);
+        end = step.touchDown;
+      }
+      modes.push_back(ModeNumber::STANCE);
+      times.push_back(end - start + 0.05);
+      ModeSequenceTemplate sequence(times, modes);  // the swing heights come from the plan (applyPerceivedTerrain)
+      gaitSchedulePtr_->insertModeSequenceTemplate(sequence, start, start + times.back() - 1e-3);
+      gaitSchedulePtr_->insertModeSequenceTemplate(gaitMap_.at(restGait_), start + times.back(),
+                                                   start + times.back() + 0.5);
+    }
+  }
+  pending = fresh;
+  plannedSteps_ = input.latched;
+  plannedSteps_.insert(plannedSteps_.end(), pending.begin(), pending.end());
+  switchedModelReferenceManagerPtr_->setFootholdRegions(plan.regions, input.direction);
+  switchedModelReferenceManagerPtr_->setPlannedSteps(plannedSteps_, settings.weight, settings.stanceHoldTime,
+                                                     settings.stanceHoldWeight, initTime);
+  stepPlanDisplay_.time = initTime;
+  stepPlanDisplay_.direction = input.direction;
+  stepPlanDisplay_.tires = input.tires;
+  const auto& grounds = switchedModelReferenceManagerPtr_->getContactGroundHeights();
+  stepPlanDisplay_.grounds = {grounds[0], grounds[1]};
+  stepPlanDisplay_.steps = plannedSteps_;
+  stepPlanDisplay_.regions = plan.regions;
+}
+
 bool ProceduralMpcMotionManager::updateTerrainGait(scalar_t initTime, const vector_t& initState,
                                                    const vector4_t& command) {
   if (!terrainGait_) return false;
@@ -414,7 +620,7 @@ bool ProceduralMpcMotionManager::updateTerrainGait(scalar_t initTime, const vect
   input.lateralVelocity = -std::sin(input.yaw) * velocity(0) + std::cos(input.yaw) * velocity(1);
   input.command << command(0), command(1), command(3);
   const auto decision = terrainGait_->update(input);
-  if (decision.stepping != terrainGaitActive_ ||
+  if (decision.stepping != loggedTerrainStepping_ ||
       (decision.stepping && decision.reason != terrainGaitReason_ &&
        decision.reason != TerrainGaitSupervisor::Reason::Dwell)) {
     std::cout << "[TerrainGait] t=" << initTime << " " << (decision.stepping ? terrainGait_->settings().steppingGait
@@ -431,6 +637,7 @@ bool ProceduralMpcMotionManager::updateTerrainGait(scalar_t initTime, const vect
     }
     std::cout << (decision.mapFresh ? "" : ", no fresh map") << std::endl;
   }
+  loggedTerrainStepping_ = decision.stepping;
   if (decision.reason != TerrainGaitSupervisor::Reason::Dwell) terrainGaitReason_ = decision.reason;
   return decision.stepping;
 }

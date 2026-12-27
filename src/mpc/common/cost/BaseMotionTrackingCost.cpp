@@ -10,8 +10,10 @@ namespace ocs2::humanoid
 BaseMotionTrackingCost::BaseMotionTrackingCost(
   matrix_t gains,
   const SwitchedModelReferenceManager& reference_manager,
-  const MpcRobotModelBase<scalar_t>& mpc_robot_model)
+  const MpcRobotModelBase<scalar_t>& mpc_robot_model,
+  vector3_t stepping_pose_scale)
 : gains_(std::move(gains)),
+  stepping_pose_scale_(std::move(stepping_pose_scale)),
   reference_manager_ptr_(&reference_manager),
   mpc_robot_model_ptr_(&mpc_robot_model)
 {
@@ -19,6 +21,19 @@ BaseMotionTrackingCost::BaseMotionTrackingCost(
     throw std::invalid_argument(
       "[BaseMotionTrackingCost] gains must be a 12x12 matrix for base pose and motion");
   }
+}
+
+matrix_t BaseMotionTrackingCost::getGains(scalar_t time) const
+{
+  matrix_t gains = gains_;
+  if (reference_manager_ptr_->hasJumpCosts(time)) {
+    gains(8, 8) = reference_manager_ptr_->getJumpCosts().baseVelocityZ;
+  } else if (!reference_manager_ptr_->isInStancePhase(time)) {  // a stepping gait's swing (a jump keeps its own)
+    gains(2, 2) *= stepping_pose_scale_(0);
+    gains(4, 4) *= stepping_pose_scale_(1);
+    gains(5, 5) *= stepping_pose_scale_(2);
+  }
+  return gains;
 }
 
 BaseMotionTrackingCost::DeviationLinearization
@@ -93,10 +108,7 @@ scalar_t BaseMotionTrackingCost::getValue(
   const PreComputation&) const
 {
   const auto linearization = getDeviationLinearization(time, state, target_trajectories);
-  matrix_t gains = gains_;
-  if (reference_manager_ptr_->hasJumpCosts(time)) {
-    gains(8, 8) = reference_manager_ptr_->getJumpCosts().baseVelocityZ;
-  }
+  const matrix_t gains = getGains(time);
   return 0.5 * linearization.deviation.dot(gains * linearization.deviation);
 }
 
@@ -108,10 +120,7 @@ ScalarFunctionQuadraticApproximation BaseMotionTrackingCost::getQuadraticApproxi
 {
   const auto linearization = getDeviationLinearization(time, state, target_trajectories);
 
-  matrix_t gains = gains_;
-  if (reference_manager_ptr_->hasJumpCosts(time)) {
-    gains(8, 8) = reference_manager_ptr_->getJumpCosts().baseVelocityZ;
-  }
+  const matrix_t gains = getGains(time);
 
   ScalarFunctionQuadraticApproximation approximation;
   approximation.f =

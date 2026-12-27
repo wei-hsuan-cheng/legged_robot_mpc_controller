@@ -117,6 +117,10 @@ class WbIdMpcInterface final : public RobotInterface {
     scalar_t velocityScaling = 1.0;
     RelaxedBarrierPenalty::Config jointVelocityLimitBarrierConfig{0.1, 1.0};
 
+    //! Each stance tire on the tread the step planner gives (FootholdRegionConstraint).
+    bool activateFootholdRegions = false;
+    SquaredHingePenalty::Config footholdRegionPenaltyConfig{5e5, 0.01};
+
     //! The tires' sideways span within [stanceWidthMin, stanceWidthMax] (StanceWidthConstraint).
     bool activateStanceWidth = false;
     scalar_t stanceWidthMin = 0.3;

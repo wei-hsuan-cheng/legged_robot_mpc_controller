@@ -308,6 +308,51 @@ controller_interface::CallbackReturn HumanoidWholeBodyInverseDynamicsMpcControll
       settings.filterTime = a.filterTime;
       settings.mapHoldTime = a.mapHoldTime;
       motion_manager_->setTerrainGaitSettings(settings, parameters_.ocs2.reference.terrainPerception.timeout);
+      const auto& sp = parameters_.ocs2.gait.stepPlanner;
+      if (sp.activate) {
+        if (!parameters_.ocs2.costs.taskSpaceFootCost.activate) {
+          throw std::invalid_argument("gait.stepPlanner requires costs.taskSpaceFootCost");
+        }
+        ocs2::humanoid::TerrainStepSettings steps;
+        steps.enabled = true;
+        steps.minSwingTime = sp.minSwingTime;
+        steps.maxSwingTime = sp.maxSwingTime;
+        steps.clearance = sp.clearance;
+        steps.cornerTolerance = sp.cornerTolerance;
+        steps.maxFootSpeed = sp.maxFootSpeed;
+        steps.minLegLength = sp.minLegLength;
+        steps.maxLegLength = sp.maxLegLength;
+        steps.hipForward = sp.hipOffset[0];
+        steps.hipHeight = sp.hipOffset[1];
+        steps.preLiftTime = sp.preLiftTime;
+        steps.leanTime = sp.leanTime;
+        steps.regionMargin = sp.regionMargin;
+        steps.captureMargin = sp.captureMargin;
+        steps.standMargin = sp.standMargin;
+        steps.liftOffHoldTime = sp.liftOffHoldTime;
+        steps.swingTimeCost = sp.swingTimeCost;
+        steps.apexCost = sp.apexCost;
+        steps.landingCost = sp.landingCost;
+        steps.liftSpeedCost = sp.liftSpeedCost;
+        steps.stanceHoldTime = sp.stanceHoldTime;
+        steps.stanceHoldWeight = sp.stanceHoldWeight;
+        steps.doubleSupportTime = sp.doubleSupportTime;
+        steps.minStanceTime = sp.minStanceTime;
+        steps.liftOffMargin = sp.liftOffMargin;
+        steps.landingMargin = sp.landingMargin;
+        steps.minLeadTime = sp.minLeadTime;
+        steps.latchTime = std::max(sp.latchTime, sp.minLeadTime);
+        steps.timingTolerance = sp.timingTolerance;
+        steps.horizon = sp.horizon;
+        steps.minSpeed = sp.minSpeed;
+        steps.edgeHeight = a.edgeHeight;
+        steps.edgeBaseline = a.edgeBaseline;
+        steps.trackHalfWidth = a.trackHalfWidth;
+        steps.maxGap = a.maxGap;
+        steps.minEdgeSpacing = sp.minEdgeSpacing;
+        steps.weight = sp.weight;
+        motion_manager_->setTerrainStepSettings(steps);
+      }
     }
     if (parameters_.ocs2.reference.maxBaseRoll > 0.0 || parameters_.ocs2.reference.maxBasePitch > 0.0) {
       // Roll (x) and pitch (y) in the command frame, turned by commandFrameYaw into the base frame.

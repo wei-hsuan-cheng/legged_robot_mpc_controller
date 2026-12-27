@@ -39,8 +39,9 @@ def numeric_parameters(value, prefix=""):
 class PineappleVariantsTest(unittest.TestCase):
     def test_locomotion_objective_and_limits_keep_the_original_baseline(self):
         # Gaits can be tuned independently; the dedicated jump is not a locomotion-cost change. The stance width
-        # constraint and the terrain perception's foot cost are the arm-free robot's own.
-        own = ("jump", "stanceWidth", "taskSpaceFootCost")
+        # constraint, the terrain perception's foot cost and the stepping base pose scaling are the arm-free
+        # robot's own.
+        own = ("jump", "stanceWidth", "taskSpaceFootCost", "steppingBasePose")
         armless, armed = (config(robot)[CONTROLLER]["ros__parameters"] for robot in ROBOTS)
         for section in ("control", "bringUp"):
             self.assertEqual(numeric_parameters(armless[section]), numeric_parameters(armed[section]))

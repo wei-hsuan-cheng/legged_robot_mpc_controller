@@ -13,6 +13,7 @@
 #include <ocs2_core/soft_constraint/StateSoftConstraint.h>
 #include <ocs2_pinocchio_interface/PinocchioEndEffectorKinematicsCppAd.h>
 
+#include <legged_robot_mpc_controller/mpc/common/constraint/FootholdRegionConstraint.h>
 #include <legged_robot_mpc_controller/mpc/common/constraint/StanceWidthConstraint.h>
 #include <legged_robot_mpc_controller/mpc/common/cost/EndEffectorFootCost.h>
 #include <legged_robot_mpc_controller/mpc/common/HumanoidCostConstraintFactory.h>
@@ -171,6 +172,17 @@ void WbIdMpcInterface::setupOptimalControlProblem() {
     problemPtr_->stateSoftConstraintPtr->add(
         "armSelfCollision", std::make_unique<ArmBodyCollisionSoftConstraint>(
             *pinocchioInterfacePtr_, mapping, mpcRobotModelPtr_->getStateDim(), config_.armSelfCollision));
+  }
+  if (config_.activateFootholdRegions) {
+    // each stance tire on its tread (Grandia et al., T-RO 2023, Sec. IV-F). A squared hinge, not their relaxed
+    // barrier: a rolling tire moves inside its tread, and a barrier's pull from inside stopped Pineapple 0.6 m short
+    // of a riser.
+    problemPtr_->stateSoftConstraintPtr->add(
+        "footholdRegions",
+        std::make_unique<StateSoftConstraint>(
+            std::make_unique<FootholdRegionConstraint>(*referenceManagerPtr_, *pinocchioInterfacePtr_,
+                                                       *mpcRobotModelADPtr_, modelSettings_),
+            std::make_unique<SquaredHingePenalty>(config_.footholdRegionPenaltyConfig)));
   }
   if (config_.activateStanceWidth) {
     // the tires' sideways span: a stepping gait balances with the body, not with ever wider footholds

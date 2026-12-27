@@ -188,6 +188,9 @@ ocs2::humanoid::WbIdMpcInterface::Config buildWholeBodyInverseDynamicsMpcConfig(
   config.velocityScaling = p.constraints.jointVelocityLimits.velocityScaling;
   config.jointVelocityLimitBarrierConfig.mu = p.constraints.jointVelocityLimits.mu;
   config.jointVelocityLimitBarrierConfig.delta = p.constraints.jointVelocityLimits.delta;
+  config.activateFootholdRegions = p.constraints.footholdRegions.activate;
+  config.footholdRegionPenaltyConfig.mu = p.constraints.footholdRegions.mu;
+  config.footholdRegionPenaltyConfig.delta = p.constraints.footholdRegions.delta;
   config.activateStanceWidth = p.constraints.stanceWidth.activate;
   config.stanceWidthMin = p.constraints.stanceWidth.min;
   config.stanceWidthMax = p.constraints.stanceWidth.max;
@@ -220,6 +223,10 @@ ocs2::humanoid::WbIdMpcInterface::Config buildWholeBodyInverseDynamicsMpcConfig(
   costs.armJointQFinal = assembleDiagonalMatrix(
     {selectAtIndices(p.costs.qFinal.jointPositions, armJointIndices)}, p.costs.qScaling);
   costs.terminalCostScaling = p.costs.terminalCostScaling;
+  costs.steppingBasePoseScale = p.costs.steppingBasePose.activate
+                                    ? vector3_t(p.costs.steppingBasePose.scale[0], p.costs.steppingBasePose.scale[1],
+                                                p.costs.steppingBasePose.scale[2])
+                                    : vector3_t::Ones();
   // u = [W_left, W_right, a_base, a_joints, tau_joints].
   costs.R = assembleDiagonalMatrix(
     {p.costs.r.contactWrenches, p.costs.r.baseAccelerations,

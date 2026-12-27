@@ -30,6 +30,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #pragma once
 
+#include <mutex>
+
 #include <atomic>
 #include <limits>
 
@@ -44,6 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/StairClimbingPlan.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/TerrainFootholdPlanner.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/PerceivedTerrain.h"
+#include "legged_robot_mpc_controller/mpc/common/reference_manager/TerrainStepPlanner.h"
 #include "legged_robot_mpc_controller/mpc/common/swing_foot_planner/SwingTrajectoryPlanner.h"
 
 namespace ocs2::humanoid {
@@ -202,6 +205,8 @@ class SwitchedModelReferenceManager : public ReferenceManager {
   bool usesTerrainHeightEstimate() const { return useTerrainHeightEstimate_; }
   // The ground the last solve's targets were moved to (adaptToCurrentGroundHeight(), rate limited). Solver thread.
   scalar_t getGroundHeightEstimate() const { return previousGroundHeightEstimate_; }
+  // Each contact's ground, as the last solve saw it (a tire in the air keeps the ground it left). Solver thread.
+  const feet_array_t<scalar_t>& getContactGroundHeights() const { return contactGroundHeights_; }
 
   void setCaptureFootPlacementSettings(const CaptureFootPlacementSettings& settings) {
     captureFootPlacement_ = settings;
@@ -308,6 +313,28 @@ scalar_t maxOffset = 0.6;
   /** Sensed terrain for the swing references only (TerrainPerceptionSettings). Thread-safe. */
   void setPerceivedTerrain(std::shared_ptr<const PerceivedTerrain> terrain) { perceivedTerrain_.setBuffer(std::move(terrain)); }
   void setTerrainPerceptionSettings(TerrainPerceptionSettings settings) { terrainPerceptionSettings_ = settings; }
+  /** Terrain-timed steps in the schedule (TerrainStepPlanner): their swings land at the planned contact points, tracked
+   * by the foot cost with this xy weight, lift to the planned apex, and move the base height reference by
+   * TerrainStepPlanner::baseLift() (each step's lift window). Solver thread, before the solve. */
+  void setPlannedSteps(std::vector<TerrainStepPlanner::Step> steps, scalar_t weight, scalar_t holdTime,
+                       scalar_t holdWeight, scalar_t time) {
+    plannedSteps_ = std::move(steps);
+    plannedStepWeight_ = weight;
+    plannedHoldTime_ = holdTime;
+    plannedHoldWeight_ = holdWeight;
+    plannedStepsTime_ = time;
+  }
+  /** Each tire's treads over time (TerrainStepPlanner::Plan::regions) along the direction of travel; empty: none. */
+  void setFootholdRegions(std::array<std::vector<TerrainStepPlanner::Region>, 2> regions, const vector2_t& direction) {
+    std::lock_guard<std::mutex> lock(footholdRegionMutex_);
+    footholdRegions_ = std::move(regions);
+    footholdRegionDirection_ = direction;
+  }
+  /** The tread of a tire in contact at `time`: lo <= direction . p <= hi for its contact point; false: none. */
+  bool getFootholdRegion(size_t foot, scalar_t time, vector2_t& direction, scalar_t& lo, scalar_t& hi) const;
+  /** Steps planned at all (the planner runs): the base height follows the stance tires' ground and the steps. */
+  void setStepPlanning(bool active) { stepPlanning_ = active; }
+  scalar_t getContactGroundOffset() const { return contactGroundOffset_; }
   /** False while the sensed map disagrees with proprioception under the stance tires (consistency). Thread-safe. */
   bool perceivedTerrainTrusted(scalar_t time) const { return time >= distrustUntil_.load(); }
   /** The contact points (wheel centers on wheeled robots) at a state, by forward kinematics. Solver thread. */
@@ -364,15 +391,35 @@ scalar_t maxOffset = 0.6;
     scalar_t start{-1e30}, liftOff{0.0}, landing{0.0}, height{-1.0};
     vector2_t foothold{vector2_t::Zero()};
     bool moved{false};
+    vector2_t from{vector2_t::Zero()};  // the tire at lift-off
+    bool planned{false};
+    scalar_t xyStart{0.1}, xyEnd{0.75};  // a planned step's phases of motion along its track
+    scalar_t touchdown{-1e30};           // when it lands
   };
   feet_array_t<PerceivedSwing> perceivedSwings_{};
+  //! A planned step's landing is held after its touchdown until this time (getSwingFootholdReference).
+  feet_array_t<scalar_t> holdEnd_{};
+  mutable std::mutex footholdRegionMutex_;
+  std::array<std::vector<TerrainStepPlanner::Region>, 2> footholdRegions_;
+  vector2_t footholdRegionDirection_{vector2_t::UnitX()};
+  feet_array_t<scalar_t> holdLogged_{-1e30, -1e30};  // the touchdown whose hold was last logged
   scalar_t inconsistentSince_{std::numeric_limits<scalar_t>::quiet_NaN()};
   std::atomic<scalar_t> distrustUntil_{-1e30};
-  //! Swings whose touchdown the map moved off a corner: their xy target from lift-off to touchdown.
+  //! Swings whose touchdown the map moved off a corner: their xy target from lift-off to touchdown. A planned step's
+  //! target moves from its lift-off point to its touchdown point.
   struct PerceivedFoothold {
     scalar_t start, end;
     vector3_t position;
+    vector2_t from{vector2_t::Zero()};
+    bool planned{false};
+    scalar_t xyStart{0.1}, xyEnd{0.75};
   };
+  std::vector<TerrainStepPlanner::Step> plannedSteps_;
+  scalar_t plannedStepWeight_{0.0};
+  scalar_t plannedHoldTime_{0.0};
+  scalar_t plannedHoldWeight_{0.0};
+  scalar_t plannedStepsTime_{0.0};
+  bool stepPlanning_{false};
   feet_array_t<std::vector<PerceivedFoothold>> perceivedFootholds_{};
   void applyPerceivedTerrain(scalar_t initTime, scalar_t finalTime, const vector_t& initState,
                             const ModeSchedule& schedule, TargetTrajectories& targets,

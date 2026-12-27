@@ -10,7 +10,8 @@ namespace ocs2::humanoid
 {
 
 /**
- * Quadratic tracking cost for the model's base pose and base motion state.
+ * Quadratic tracking cost for the model's base pose and base motion state. While a tire is in the air the base
+ * height, pitch and roll weights are scaled by stepping_pose_scale, so a stepping gait may move the body more.
  *
  * The model-specific state layout is accessed through MpcRobotModelBase, so
  * the same cost can be reused across MPC formulations.
@@ -23,7 +24,8 @@ public:
   BaseMotionTrackingCost(
     matrix_t gains,
     const SwitchedModelReferenceManager& reference_manager,
-    const MpcRobotModelBase<scalar_t>& mpc_robot_model);
+    const MpcRobotModelBase<scalar_t>& mpc_robot_model,
+    vector3_t stepping_pose_scale = vector3_t::Ones());
 
   BaseMotionTrackingCost* clone() const override
   {
@@ -50,12 +52,15 @@ private:
     matrix_t jacobian;
   };
 
+  matrix_t getGains(scalar_t time) const;
+
   DeviationLinearization getDeviationLinearization(
     scalar_t time,
     const vector_t& state,
     const TargetTrajectories& target_trajectories) const;
 
   matrix_t gains_;
+  vector3_t stepping_pose_scale_;  // factors on the [z, pitch, roll] weights while a tire is in the air
   const SwitchedModelReferenceManager* reference_manager_ptr_;
   const MpcRobotModelBase<scalar_t>* mpc_robot_model_ptr_;
 };

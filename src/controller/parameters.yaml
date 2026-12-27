@@ -224,6 +224,12 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         jointPositions: {type: double_array, default_value: [], description: "Jump-only joint posture weights in robot.jointNames order; keep free wheel angles at zero", validation: {element_bounds<>: [0.0, 1000000.0]}}
         torqueBarrierScale: {type: double, default_value: 20.0, description: "Multiply the original torque barrier only during a dedicated jump; still soft", validation: {gt: [0.0]}}
         velocityBarrierScale: {type: double, default_value: 3.0, description: "Multiply the original joint velocity barrier only during a dedicated jump; still soft", validation: {gt: [0.0]}}
+      steppingBasePose:
+        activate: {type: bool, default_value: false, description: "Scale the base height, pitch and roll weights
+            (q.basePose, qFinal.basePose) while a tire is in the air: the body moves more freely when stepping and is
+            held as configured when both tires are down"}
+        scale: {type: double_array, default_value: [1.0, 1.0, 1.0], description: "Factors on the [z, pitch, roll]
+            base pose weights while a tire is in the air", validation: {fixed_size<>: [3]}}
       qScaling: {type: double, default_value: 1.0, description: "Scaling applied to the whole Q matrix"}
       rScaling: {type: double, default_value: 0.001, description: "Scaling applied to the whole R matrix"}
       terminalCostScaling: {type: double, default_value: 3.0, description: "Scaling applied to the terminal cost
@@ -440,6 +446,13 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         mu: {type: double, default_value: 500000.0, description: "Squared hinge mu of the span bounds",
             validation: {gt: [0.0]}}
         delta: {type: double, default_value: 0.01, description: "The span bounds' penalty starts this far inside
+            them [m]", validation: {gt_eq: [0.0]}}
+      footholdRegions:
+        activate: {type: bool, default_value: false, description: "Keep each stance tire on the tread the terrain step
+            planner gives (gait.stepPlanner), a soft constraint as in Grandia et al., T-RO 2023, Sec. IV-F"}
+        mu: {type: double, default_value: 500000.0, description: "Squared hinge mu of the tread bounds: mu / 2 (h -
+            delta)^2 below delta, none inside", validation: {gt: [0.0]}}
+        delta: {type: double, default_value: 0.01, description: "The tread bounds' penalty starts this far inside
             them [m]", validation: {gt_eq: [0.0]}}
       swingFootZeroWrench:
         activate: {type: bool, default_value: true, description: "Enable zero contact-wrench equalities for swing feet; disable only for diagnostic ablation"}
@@ -666,6 +679,81 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
             speed and roll [s]", validation: {gt: [0.0]}}
         mapHoldTime: {type: double, default_value: 1.0, description: "A terrain request for stepping outlives a missing
             or stale map by this; then only the balance part acts [s]", validation: {gt_eq: [0.0]}}
+      stepPlanner:
+        activate: {type: bool, default_value: false, description: "With autoSwitch: no gait template for edges. The
+            rest gait (wheel drive) steps each tire once per edge of the sensed terrain on its track, and each step's
+            lift-off, swing time, apex, landing point and swing shape are optimized on the map against leg reach,
+            clearance and tire speed (TerrainStepPlanner); the base height moves ahead of the steps. Unknown terrain,
+            a map that slid with the odometry or a push still select the stepping gait. Uses autoSwitch's edgeHeight,
+            edgeBaseline, maxGap and trackHalfWidth"}
+        minSwingTime: {type: double, default_value: 0.25, description: "Shortest swing of a planned step [s]",
+            validation: {gt: [0.0]}}
+        maxSwingTime: {type: double, default_value: 0.6, description: "Longest swing of a planned step [s]",
+            validation: {gt: [0.0]}}
+        doubleSupportTime: {type: double, default_value: 0.1, description: "At least this between one tire's
+            touchdown and the other's lift-off [s]", validation: {gt_eq: [0.0]}}
+        minStanceTime: {type: double, default_value: 0.15, description: "A tire rolls at least this long between its
+            own steps [s]", validation: {gt_eq: [0.0]}}
+        liftOffMargin: {type: double, default_value: 0.03, description: "A tire lifts off this far before its circle
+            would meet a step up's riser, or before it would tip over a step down's corner [m]",
+            validation: {gt_eq: [0.0]}}
+        landingMargin: {type: double, default_value: 0.03, description: "A landing rests flat on the map this far to
+            either side of the contact point [m]", validation: {gt_eq: [0.0]}}
+        clearance: {type: double, default_value: 0.03, description: "A swing's contact point stays this far over the
+            map under the tire [m]", validation: {gt_eq: [0.0]}}
+        cornerTolerance: {type: double, default_value: 0.01, description: "A tire rests flat where its circle meets
+            the map at most this above the cell under its centre [m]", validation: {gt: [0.0]}}
+        maxFootSpeed: {type: double, default_value: 2.0, description: "Peak tire speed of a swing, vertical and along
+            the track relative to the base's pace: a higher step takes a longer swing [m/s]", validation: {gt: [0.0]}}
+        minLegLength: {type: double, default_value: 0.15, description: "Hip pitch joint to tire centre, shortest [m]",
+            validation: {gt: [0.0]}}
+        maxLegLength: {type: double, default_value: 0.43, description: "Hip pitch joint to tire centre, longest [m]",
+            validation: {gt: [0.0]}}
+        hipOffset: {type: double_array, default_value: [-0.01, 0.043], description: "Hip pitch joint ahead of and
+            above the base origin [m]", validation: {fixed_size<>: [2]}}
+        preLiftTime: {type: double, default_value: 0.2, description: "The earliest base move (half the step's rise)
+            starts this long before a step's lift-off and ends at mid-swing [s]", validation: {gt_eq: [0.0]}}
+        leanTime: {type: double, default_value: 0.3, description: "The planner's base stays between the tires; its
+            lean ahead of or behind their midpoint now fades with this time constant [s]", validation: {gt: [0.0]}}
+        regionMargin: {type: double, default_value: 0.01, description: "A stance tire's tread
+            (constraints.footholdRegions) ends this far before the point its circle meets a riser [m]",
+            validation: {gt_eq: [0.0]}}
+        captureMargin: {type: double, default_value: 0.03, description: "The second tire of a pair lifts once the
+            base's capture point (x + v sqrt(z / g)) is this far past the first tire's landing [m]"}
+        standMargin: {type: double, default_value: 0.02, description: "A standing tire's tread
+            (constraints.footholdRegions) starts this far behind where it stands, so it does not roll back [m]",
+            validation: {gt_eq: [0.0]}}
+        liftOffHoldTime: {type: double, default_value: 0.15, description: "A tire stands near its lift-off point (its
+            tread) for this long before it lifts [s]", validation: {gt_eq: [0.0]}}
+        swingTimeCost: {type: double, default_value: 1.0, description: "Cost per second of swing",
+            validation: {gt_eq: [0.0]}}
+        apexCost: {type: double, default_value: 4.0, description: "Cost per metre of apex over the swing's higher
+            end", validation: {gt_eq: [0.0]}}
+        landingCost: {type: double, default_value: 20.0, description: "Cost per square metre of landing ahead of or
+            behind the hip", validation: {gt_eq: [0.0]}}
+        liftSpeedCost: {type: double, default_value: 1.0, description: "Cost per (m/s)^2 of the base's peak vertical
+            speed in a step's lift window", validation: {gt_eq: [0.0]}}
+        stanceHoldTime: {type: double, default_value: 0.2, description: "A planned step's tire stands at its landing
+            until the pair's second step has landed, plus this long, then rolls again [s]", validation: {gt_eq: [0.0]}}
+        stanceHoldWeight: {type: double, default_value: 3000.0, description: "xy weight of a standing tire (a pair's
+            landed tires, and its second tire before it lifts): well above a swing's (weight), since rolling a stance
+            tire is free in the MPC's model", validation: {gt_eq: [0.0]}}
+        minLeadTime: {type: double, default_value: 0.1, description: "A new step lifts off no earlier than this from
+            now [s]", validation: {gt: [0.0]}}
+        latchTime: {type: double, default_value: 0.15, description: "A step lifting off within this is final: its
+            times and touchdown point no longer change [s]", validation: {gt: [0.0]}}
+        timingTolerance: {type: double, default_value: 0.1, description: "A later planned step keeps its lift-off
+            and swing time while they are feasible and this close to a fresh plan's, so the mode schedule does not
+            move at every plan; 0: always the fresh timing [s]", validation: {gt_eq: [0.0]}}
+        horizon: {type: double, default_value: 1.0, description: "Steps are planned for lift-offs up to this far
+            ahead [s]", validation: {gt: [0.0]}}
+        minSpeed: {type: double, default_value: 0.05, description: "Slower forward commands plan no steps [m/s]",
+            validation: {gt: [0.0]}}
+        minEdgeSpacing: {type: double, default_value: 0.0, description: "Two edges closer than this on a tire track,
+            the first within the horizon, hand the edges to the stepping gait [m]; 0: never",
+            validation: {gt_eq: [0.0]}}
+        weight: {type: double, default_value: 300.0, description: "xy weight of a planned swing's tire reference in
+            ocs2.costs.taskSpaceFootCost (activate it)", validation: {gt_eq: [0.0]}}
       transitions:
         minDwellTime: {type: double, default_value: 0.2, description: "Minimum time between two gait changes [s]",
             validation: {gt_eq: [0.0]}}

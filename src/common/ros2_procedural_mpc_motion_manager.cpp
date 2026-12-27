@@ -42,6 +42,116 @@ void Ros2ProceduralMpcMotionManager::subscribeTerrain(
       RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 10000,
         "[TERRAIN] received segmented elevation map in %s, stamp %.3f", frame.c_str(), rclcpp::Time(msg->header.stamp).seconds());
     });
+  step_plan_publisher_ = node->create_publisher<visualization_msgs::msg::MarkerArray>(
+    "/performance_visualization/stepPlan", rclcpp::QoS(1));
+  step_plan_clock_ = node->get_clock();
+  step_plan_frame_ = frame;
+}
+
+void Ros2ProceduralMpcMotionManager::publishStepPlan(ocs2::scalar_t initTime)
+{
+  if (!step_plan_publisher_ || step_plan_publisher_->get_subscription_count() == 0 ||
+      initTime < step_plan_published_time_ + 0.1) return;
+  step_plan_published_time_ = initTime;
+  using visualization_msgs::msg::Marker;
+  const auto& plan = stepPlanDisplay_;
+  visualization_msgs::msg::MarkerArray markers;
+  Marker clear;
+  clear.action = Marker::DELETEALL;
+  markers.markers.push_back(clear);
+  if (initTime - plan.time > 0.5) {  // no plan lately (wheel drive away from edges, or the map is stale)
+    step_plan_publisher_->publish(markers);
+    return;
+  }
+  const auto stamp = step_plan_clock_->now();
+  const auto make = [&](const std::string& ns, int id, int type) {
+    Marker m;
+    m.header.frame_id = step_plan_frame_;
+    m.header.stamp = stamp;
+    m.ns = ns;
+    m.id = id;
+    m.type = type;
+    m.action = Marker::ADD;
+    m.pose.orientation.w = 1.0;
+    return m;
+  };
+  const auto point = [](const Eigen::Vector2d& xy, double z) {
+    geometry_msgs::msg::Point p;
+    p.x = xy.x();
+    p.y = xy.y();
+    p.z = z;
+    return p;
+  };
+  const auto color = [](int foot, double alpha) {
+    std_msgs::msg::ColorRGBA c;  // left green, right blue
+    c.r = 0.15F;
+    c.g = foot == 0 ? 0.80F : 0.45F;
+    c.b = foot == 0 ? 0.25F : 1.00F;
+    c.a = static_cast<float>(alpha);
+    return c;
+  };
+  const Eigen::Vector2d u = plan.direction;
+  const Eigen::Vector2d n(-u.y(), u.x());
+  // Treads: each stance interval along the track, solid while it holds, faint ahead; at the landing of the step that
+  // starts it, else under the tire now.
+  Marker treads = make("treads", 0, Marker::LINE_LIST);
+  treads.scale.x = 0.025;
+  for (int f = 0; f < 2; ++f) {
+    for (const auto& region : plan.regions[f]) {
+      if (region.end < initTime || region.start > initTime + 1.0) continue;
+      double lateral = n.dot(plan.tires[f]);
+      double z = plan.grounds[f];
+      for (const auto& step : plan.steps) {
+        if (step.foot == f && std::abs(step.touchDown - region.start) < 0.05) {
+          lateral = n.dot(step.to);
+          z = step.landingHeight;
+        }
+      }
+      const double along = u.dot(plan.tires[f]);
+      const double lo = std::max(region.lo, along - 0.6);
+      const double hi = std::min(region.hi, along + 0.8);
+      if (!(hi > lo)) continue;
+      const auto c = color(f, region.start <= initTime ? 1.0 : 0.4);
+      treads.points.push_back(point(lo * u + lateral * n, z + 0.006));
+      treads.points.push_back(point(hi * u + lateral * n, z + 0.006));
+      treads.colors.push_back(c);
+      treads.colors.push_back(c);
+    }
+  }
+  if (!treads.points.empty()) markers.markers.push_back(treads);
+  // Steps: the landing (sphere), the edge it crosses (red cube) and the swing's arc over it.
+  int id = 0;
+  for (const auto& step : plan.steps) {
+    if (step.touchDown < initTime) continue;
+    Marker landing = make("landings", id, Marker::SPHERE);
+    landing.pose.position = point(step.to, step.landingHeight + 0.02);
+    landing.scale.x = landing.scale.y = landing.scale.z = 0.05;
+    landing.color = color(step.foot, 1.0);
+    markers.markers.push_back(landing);
+    if (step.edge.rise != 0.0) {
+      Marker edge = make("edges", id, Marker::CUBE);
+      edge.pose.position = point(step.edgePoint, std::max(step.liftOffHeight, step.landingHeight));
+      edge.scale.x = edge.scale.y = edge.scale.z = 0.03;
+      edge.color.r = 0.95F;
+      edge.color.g = 0.15F;
+      edge.color.b = 0.1F;
+      edge.color.a = 1.0F;
+      markers.markers.push_back(edge);
+    }
+    Marker arc = make("swings", id, Marker::LINE_STRIP);
+    arc.scale.x = 0.008;
+    arc.color = color(step.foot, 0.9);
+    const double top = std::max(step.liftOffHeight, step.landingHeight) + step.apex;
+    for (int k = 0; k <= 12; ++k) {
+      const double phase = k / 12.0;
+      const double rise = std::sin(M_PI * phase);  // the contact point's path: lift, apex at mid-swing, land
+      const double base = step.liftOffHeight + (step.landingHeight - step.liftOffHeight) * phase;
+      arc.points.push_back(point(step.from + phase * (step.to - step.from), base + rise * (top - base)));
+    }
+    markers.markers.push_back(arc);
+    ++id;
+  }
+  step_plan_publisher_->publish(markers);
 }
 
 namespace
@@ -141,6 +251,7 @@ void Ros2ProceduralMpcMotionManager::preSolverRun(
     requestGait("");
   }
   ProceduralMpcMotionManager::preSolverRun(initTime, finalTime, initState, referenceManager);
+  publishStepPlan(initTime);
 }
 
 void Ros2ProceduralMpcMotionManager::subscribe(

@@ -100,7 +100,7 @@ std::unique_ptr<StateInputCost> HumanoidCostConstraintFactory::getStateInputQuad
 std::unique_ptr<StateCost> HumanoidCostConstraintFactory::getBaseMotionTrackingCost() const
 {
   return std::make_unique<BaseMotionTrackingCost>(
-    config_.baseMotionQ, *referenceManagerPtr_, *mpcRobotModelPtr_);
+    config_.baseMotionQ, *referenceManagerPtr_, *mpcRobotModelPtr_, config_.steppingBasePoseScale);
 }
 
 /******************************************************************************************************/
@@ -111,7 +111,7 @@ std::unique_ptr<StateCost> HumanoidCostConstraintFactory::getBaseMotionTrackingT
 {
   return std::make_unique<BaseMotionTrackingCost>(
     config_.baseMotionQFinal * config_.terminalCostScaling,
-    *referenceManagerPtr_, *mpcRobotModelPtr_);
+    *referenceManagerPtr_, *mpcRobotModelPtr_, config_.steppingBasePoseScale);
 }
 
 /******************************************************************************************************/

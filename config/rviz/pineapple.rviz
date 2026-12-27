@@ -428,7 +428,7 @@ Visualization Manager:
       Torque Color: 204; 204; 51
       Value: true
     # Terrain perception (terrain_perception:=true; empty otherwise): elevation map, planar regions, LiDAR
-    # returns. Terrain draws the MuJoCo terrain boxes on /terrain_markers.
+    # returns, the terrain step plan. Terrain draws the MuJoCo terrain boxes on /terrain_markers.
     - Alpha: 0.8
       Class: grid_map_rviz_plugin/GridMap
       Name: Perceived elevation
@@ -487,6 +487,17 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /terrain_markers
+      Value: true
+    # The terrain step planner's plan: treads (left green, right blue; faint ahead), landings, edges, swing arcs.
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Step plan
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /performance_visualization/stepPlan
       Value: true
   Enabled: true
   Global Options:
