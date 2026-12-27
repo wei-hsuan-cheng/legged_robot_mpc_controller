@@ -197,6 +197,8 @@ def main():
                         "nominal plant")
     parser.add_argument("--record-joints", action="store_true", help="Save latest joint sample with each base pose for collision analysis and render replay")
     parser.add_argument("--record-tracking", action="store_true", help="Enable 100 Hz controller tracking and record policy modes, planned wrenches and foot motion")
+    parser.add_argument("--record-terrain", action="store_true", help="Record lidar/map rates, known area and map age")
+    parser.add_argument("--record-lidar", action="store_true", help="Save nearby timestamped scans for viewer replay")
     parser.add_argument("--arm-target", type=json.loads, help="Optional JSON array for all shoulder/elbow positions, in robot.jointNames order")
     parser.add_argument("--arm-target-delay", type=float, default=2.0, help="Apply the arm target after MPC takeover [simulation s]")
     parser.add_argument("--launch-prefix", help="Optional debugger prefix for the MuJoCo process only")
@@ -331,6 +333,7 @@ def main():
         result["wrench_events"] = sequence.events
     process = None
     probe = None
+    terrain_probe = None
     sender = None
     rclpy.init()
     log_path = Path(str(prefix) + ".log")
@@ -343,6 +346,9 @@ def main():
             writer.writerow(["phase", "time", "x", "y", "z", "roll", "pitch", "yaw", "vx_body", "vy_body", "vz_body", "wz_body"])
             line_hold = any(len(point) == 5 and point[4] for point in args.command_sequence)
             probe = Probe(writer, args.record_joints, args.record_tracking, record_estimate=line_hold)
+            if args.record_terrain or args.record_lidar:
+                from terrain_probe import TerrainProbe
+                terrain_probe = TerrainProbe(probe, args.record_lidar)
             line_origin = None
             hold_entry, hold_pose = None, None
             frame_yaw = float(params.get("target", {}).get("commandFrameYaw", 0.0))
@@ -562,7 +568,11 @@ def main():
                 if duration > 0:
                     result.update(walk_pose_mean_vx_world=(last[1] - first[1]) / duration,
                                   walk_pose_mean_vy_world=(last[2] - first[2]) / duration)
+    except KeyboardInterrupt:
+        verdict = "INTERRUPTED"
     finally:
+        if terrain_probe is not None:
+            terrain_probe.save(prefix)
         if probe is not None:
             # The odometry CSV is closed by now; later callbacks must not write to it.
             probe.writer = csv.writer(open(os.devnull, "w"))
@@ -596,7 +606,8 @@ def main():
                 process.wait()
         if probe is not None:
             probe.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
         result["verdict"] = verdict
         result["balance_survived"] = verdict in ("SUCCESS", "NO_TRACKING")
         Path(str(prefix) + ".json").write_text(json.dumps(result, indent=2) + "\n")

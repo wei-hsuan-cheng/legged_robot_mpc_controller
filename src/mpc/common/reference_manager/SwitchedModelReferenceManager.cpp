@@ -261,6 +261,8 @@ void SwitchedModelReferenceManager::modifyReferences(scalar_t initTime,
   stairClimbingPlan_.updateFromBuffer();
   terrainWalkActive_.updateFromBuffer();
   baseTrackingMode_.updateFromBuffer();
+  perceivedTerrain_.updateFromBuffer();
+  perceivedTerrainActive_ = false;
 
   const auto timeHorizon = finalTime - initTime;
   modeSchedule = gaitSchedulePtr_->getModeSchedule(initTime - timeHorizon, finalTime + timeHorizon);
@@ -348,7 +350,12 @@ void SwitchedModelReferenceManager::modifyReferences(scalar_t initTime,
       feet_array_t<scalar_array_t> touchDownHeightSequence;
       contactHeightSequences(modeSchedule, contactGroundHeights_, swingTrajectoryPtr_->getConfig().touchDownHeightOffset,
                              liftOffHeightSequence, touchDownHeightSequence);
-      swingTrajectoryPtr_->update(modeSchedule, liftOffHeightSequence, touchDownHeightSequence, swingHeights);
+      auto perceivedSwingHeights = swingHeights;
+      if (terrainPerceptionSettings_.enabled) {
+        applyPerceivedTerrain(initTime, finalTime, initState, modeSchedule, targetTrajectories,
+                              liftOffHeightSequence, touchDownHeightSequence, perceivedSwingHeights);
+      }
+      swingTrajectoryPtr_->update(modeSchedule, liftOffHeightSequence, touchDownHeightSequence, perceivedSwingHeights);
     } else {
       swingTrajectoryPtr_->update(modeSchedule, terrainHeight, swingHeights);
     }
@@ -360,6 +367,127 @@ void SwitchedModelReferenceManager::modifyReferences(scalar_t initTime,
   // starts at, so the swing target reflects the CURRENT lateral velocity rather
   // than a fixed nominal step.
   updateCaptureFootholds(initTime, initState);
+}
+
+vector4_t SwitchedModelReferenceManager::perceivedPlane(size_t foot, scalar_t time) const {
+  const auto upper = std::upper_bound(perceivedPlaneTimes_.begin(), perceivedPlaneTimes_.end(), time);
+  const size_t index = upper == perceivedPlaneTimes_.begin() ? 0 : static_cast<size_t>(upper - perceivedPlaneTimes_.begin() - 1);
+  return perceivedPlanes_[foot][index];
+}
+
+void SwitchedModelReferenceManager::applyPerceivedTerrain(
+    scalar_t initTime, scalar_t finalTime, const vector_t& initState, const ModeSchedule& schedule,
+    TargetTrajectories& targets, feet_array_t<scalar_array_t>& liftOff,
+    feet_array_t<scalar_array_t>& touchDown, scalar_array_t& swingHeights) {
+  const auto& settings = terrainPerceptionSettings_;
+  const auto& terrain = perceivedTerrain_.get();
+  const auto feet = computeFeetPositions(initState);
+  const vector2_t velocity = mpcRobotModelPtr_->getBaseComLinearVelocity(targets.getDesiredState(initTime)).head<2>();
+  const auto stopHorizontalReference = [&] {
+    const size_t start = mpcRobotModelPtr_->getBaseComVelocityStartindex();
+    const auto base = mpcRobotModelPtr_->getBasePose(initState);
+    for (auto& x : targets.stateTrajectory) {
+      x.segment<2>(start).setZero();
+      auto pose = mpcRobotModelPtr_->getBasePose(x);
+      pose.head<2>() = base.head<2>();
+      mpcRobotModelPtr_->setBasePose(x, pose);
+    }
+  };
+  if (!terrain || !terrain->fresh(initTime, settings.timeout)) {
+    stopHorizontalReference();
+    return;
+  }
+  // Unknown is not a flat floor: stop forward intent when either wheel's preview leaves known terrain.
+  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
+    const vector2_t from = feet[foot].head<2>();
+    const vector2_t to = from + settings.previewTime * velocity;
+    const auto startSurface = terrain->sample(from);
+    const auto endSurface = terrain->sample(to);
+    const auto maximum = terrain->maximumAlong(from, to);
+    if (!startSurface || !endSurface || !maximum ||
+        *maximum - startSurface->height > settings.maxStepHeight ||
+        startSurface->height - endSurface->height > settings.maxStepHeight) {
+      stopHorizontalReference();
+      return;
+    }
+  }
+  const size_t phases = schedule.modeSequence.size();
+  if (swingHeights.empty()) swingHeights.assign(phases, -1.0);
+  const auto& swingConfig = swingTrajectoryPtr_->getConfig();
+  // Maintain the proprioceptive support datum; use perception for relative future terrain, not to reset the KF.
+  double datum = 0.0;
+  size_t anchors = 0;
+  const auto currentFlags = schedule.modeAtTime(initTime);
+  const auto flags = modeNumber2StanceLeg(currentFlags);
+  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
+    const auto surface = terrain->sample(feet[foot].head<2>());
+    if (flags[foot] && surface) { datum += contactGroundHeights_[foot] - surface->height; ++anchors; }
+  }
+  if (anchors) datum /= static_cast<double>(anchors);
+  datum = std::clamp(datum, -0.10, 0.10);
+  perceivedPlaneTimes_.clear();
+  for (double time = initTime; time < finalTime + 0.025; time += 0.025) perceivedPlaneTimes_.push_back(time);
+  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
+    // Split-height supports must not pull each other toward their mean map error.
+    const auto currentSurface = terrain->sample(feet[foot].head<2>());
+    const double footDatum = flags[foot] && currentSurface ?
+        std::clamp(contactGroundHeights_[foot] - currentSurface->height, -0.10, 0.10) : datum;
+    perceivedPlanes_[foot].clear();
+    for (double time : perceivedPlaneTimes_) {
+      const vector2_t xy = feet[foot].head<2>() + velocity * (time - initTime);
+      auto surface = terrain->sample(xy);
+      vector3_t normal = vector3_t::UnitZ();
+      double height = contactGroundHeights_[foot];
+      if (surface) {
+        height = surface->height + footDatum;
+        if (surface->normal.z() >= std::cos(settings.maxNormalTilt)) normal = surface->normal;
+      }
+      vector4_t plane;
+      plane.head<3>() = normal;
+      plane(3) = normal.dot(vector3_t(xy.x(), xy.y(), height));
+      perceivedPlanes_[foot].push_back(plane);
+    }
+    double ground = contactGroundHeights_[foot];
+    for (size_t p = 0; p < phases; ++p) {
+      if (modeNumber2StanceLeg(schedule.modeSequence[p])[foot]) {
+        liftOff[foot][p] = ground;
+        continue;
+      }
+      const size_t start = p;
+      while (p + 1 < phases && !modeNumber2StanceLeg(schedule.modeSequence[p+1])[foot]) ++p;
+      const double takeoff = start == 0 ? initTime : schedule.eventTimes[start-1];
+      const double touchdown = p < schedule.eventTimes.size() ? schedule.eventTimes[p] : finalTime;
+      if (touchdown <= initTime) continue;  // past modes are history, not new touchdown predictions
+      const vector2_t from = feet[foot].head<2>() + velocity * std::max(0.0, takeoff - initTime);
+      const vector2_t to = feet[foot].head<2>() + velocity * std::max(0.0, touchdown - initTime);
+      const auto surface = terrain->sample(to);
+      const auto maximum = terrain->maximumAlong(from, to);
+      double landing = ground;
+      if (surface && maximum && std::abs(surface->height + footDatum - ground) <= settings.maxStepHeight) {
+        landing = surface->height + footDatum;
+        const double scaling = std::min(1.0, (touchdown - takeoff) / swingConfig.swingTimeScale);
+        const double clearance = std::max(0.0, *maximum + footDatum + settings.clearance - std::max(ground, landing));
+        const double original = swingHeights[start] < 0.0 ? swingConfig.swingHeight : swingHeights[start];
+        swingHeights[start] = std::max(original, clearance / std::max(scaling, 0.1));
+      }
+      // Commit at lift-off: map noise or a moving preview must not reshape a spline already in progress.
+      if (takeoff <= initTime) {
+        auto& swing = perceivedSwings_[foot];
+        if (std::abs(swing.start - takeoff) > 1e-6) {
+          swing = {takeoff, ground, landing, swingHeights[start]};
+        }
+        ground = swing.liftOff;
+        landing = swing.landing;
+        swingHeights[start] = swing.height;
+      }
+      for (size_t k = start; k <= p; ++k) {
+        liftOff[foot][k] = ground;
+        touchDown[foot][k] = landing + swingConfig.touchDownHeightOffset;
+      }
+      ground = landing;
+    }
+  }
+  perceivedTerrainActive_ = true;
 }
 
 /******************************************************************************************************/

@@ -13,6 +13,8 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         then be left out of the parameter file, and the stand-up plan and posture table must have been generated for
         it. Shared with the state estimator and the offline generators, e.g. config/upkie/geometry.yaml"}
   target:
+    terrainMapTopic: {type: string, default_value: "/terrain/elevation_map/filtered", description:
+        "Segmented grid map in target.globalFrame, used only with reference.terrainPerception.activate"}
     walkingVelocityTopic: {type: string, default_value: "/humanoid/walking_velocity_command", description: "Walking
         velocity command topic"}
     basePoseTopic: {type: string, default_value: "/humanoid/base_pose_command", description: "Absolute floating-base
@@ -474,6 +476,14 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
             within the bounds and without sideways speed, for the robot to get within them", validation: {gt_eq: [0.0]}}
         maxStartYawRate: {type: double, default_value: 0.2, description: "Largest yaw rate a jump starts from
             [rad/s]; see maxStartSpeed", validation: {gt_eq: [0.0]}}
+      terrainPerception:
+        activate: {type: bool, default_value: false, description: "Use timestamped sensed terrain for wheel contact
+            planes and swing clearance; requires groundHeight.useEstimate and wheelContact"}
+        timeout: {type: double, default_value: 0.5, validation: {gt: [0.0]}, description: "Maximum map age [s]"}
+        maxStepHeight: {type: double, default_value: 0.12, validation: {gt: [0.0]}, description: "Largest landing height change [m]"}
+        clearance: {type: double, default_value: 0.025, validation: {gt: [0.0]}, description: "Extra clearance over sensed terrain [m]"}
+        maxNormalTilt: {type: double, default_value: 0.35, validation: {gt: [0.0], lt: [1.0]}, description: "Maximum accepted support tilt [rad]"}
+        previewTime: {type: double, default_value: 0.5, validation: {gt: [0.0]}, description: "Known-terrain command preview [s]"}
       groundHeight:
         useEstimate: {type: bool, default_value: false, description: "Ground per contact from the estimate instead of
             fixed z=0: each stance contact's FK height (a wheel's tire bottom) is its ground, held through its swing,

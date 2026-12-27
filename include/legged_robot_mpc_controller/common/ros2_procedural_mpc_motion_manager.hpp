@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <geometry_msgs/msg/pose_stamped.hpp>
+#include <grid_map_msgs/msg/grid_map.hpp>
 #include <ocs2_msgs/msg/mpc_targets.hpp>
 #include <ocs2_msgs/msg/walking_velocity_command.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -59,6 +60,8 @@ public:
     const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
     const std::string& mpc_targets_topic,
     std::vector<std::string> tracked_arm_joint_names);
+  void subscribeTerrain(const rclcpp_lifecycle::LifecycleNode::SharedPtr& node,
+                        const std::string& topic, const std::string& frame);
 
 private:
   rclcpp::Subscription<ocs2_msgs::msg::WalkingVelocityCommand>::SharedPtr velocity_command_subscription_;
@@ -66,6 +69,7 @@ private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr target_mode_subscription_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr gait_subscription_;
   rclcpp::Subscription<ocs2_msgs::msg::MpcTargets>::SharedPtr mpc_targets_subscription_;
+  rclcpp::Subscription<grid_map_msgs::msg::GridMap>::SharedPtr terrain_subscription_;
   std::vector<std::string> tracked_arm_joint_names_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;

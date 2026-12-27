@@ -20,7 +20,7 @@ The arm-free variant has its own optimized stand-up, reversed sit-down, feedforw
 Its accepted full-state seed is `config/pineapple/stand_up_seed.json`; neither asset is shared with the manipulator.
 The height/posture reference and all locomotion MPC tuning remain at the old values; the posture table was not rebalanced for the lighter robot.
 The original manipulator trajectory remains unchanged.
-The arm-free stand-up still uses its pre-lidar trajectory.
+The arm-free stand-up still uses its pre-lidar trajectory; the added sensor is described in [Terrain Perception](pineapple_terrain_perception.md).
 
 ### Shared MuJoCo Modules
 

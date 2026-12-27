@@ -275,6 +275,15 @@ controller_interface::CallbackReturn HumanoidWholeBodyInverseDynamicsMpcControll
       get_node(), command_qos, parameters_.target.walkingVelocityTopic,
       parameters_.target.basePoseTopic, parameters_.target.modeTopic,
       parameters_.target.globalFrame, parameters_.target.gaitTopic);
+    if (parameters_.ocs2.reference.terrainPerception.activate) {
+      if (!parameters_.ocs2.constraints.wheelContact.activate || !parameters_.ocs2.reference.groundHeight.useEstimate) {
+        throw std::invalid_argument("terrainPerception requires wheelContact and groundHeight.useEstimate");
+      }
+      const auto& p = parameters_.ocs2.reference.terrainPerception;
+      mpc_interface_->getSwitchedModelReferenceManagerPtr()->setTerrainPerceptionSettings(
+        {true, p.timeout, p.maxStepHeight, p.clearance, p.maxNormalTilt, p.previewTime});
+      motion_manager_->subscribeTerrain(get_node(), parameters_.target.terrainMapTopic, parameters_.target.globalFrame);
+    }
     if (parameters_.ocs2.reference.maxBaseRoll > 0.0 || parameters_.ocs2.reference.maxBasePitch > 0.0) {
       // Roll (x) and pitch (y) in the command frame, turned by commandFrameYaw into the base frame.
       const double c = std::cos(parameters_.target.commandFrameYaw);

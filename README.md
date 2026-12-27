@@ -95,7 +95,7 @@ colcon build --symlink-install \
 | Unitree G1 | `g1` | 29 / 23 (wrists fixed) | 0.795 m (pelvis) | [WB-ID MPC](./docs/humanoid_whole_body_inverse_dynamics_mpc.md), [running](./docs/wb_id_running.md) |
 | Unitree H2 | `h2` | 31 / 25 (wrists fixed) | 1.02 m (pelvis) | [H2 integration](./docs/h2_wb_id_mpc.md), [model source](./description/urdf/robots/h2/MODEL_SOURCE.md) |
 | Upkie (wheeled biped) | `upkie` | 6 / 6 | 0.245 m (base) | [Upkie model](./docs/wheeled_biped_whole_body_inverse_dynamics_mpc.md), [posture control](./docs/upkie_posture_control.md), [handoff](./docs/wheeled_biped_handoff.md) |
-| Pineapple (wheel-legged, no arm) | `pineapple` | 8 / 8 | 0.36 m (base) | [Pineapple family](./docs/pineapple.md) |
+| Pineapple (wheel-legged, no arm) | `pineapple` | 8 / 8 | 0.36 m (base) | [Pineapple family](./docs/pineapple.md), [terrain perception](./docs/pineapple_terrain_perception.md) |
 | Pineapple with manipulator | `pineapple_manipulator` | 14 / 8 (arm stowed) | 0.36 m (base) | [Pineapple family](./docs/pineapple.md) |
 
 ```bash

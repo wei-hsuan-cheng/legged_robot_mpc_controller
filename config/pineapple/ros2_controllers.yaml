@@ -51,7 +51,7 @@ humanoid_linear_kf:
         # The ground under a rolling tire changes over tiles and edges: loose enough for the IMU to tell base motion
         # from a bump.
         groundProcessNoise: 0.003
-    # Kino + IMU + LiDAR with lidar_odometry:=true: Mid-360 scans matched against
+    # Kino + IMU + LiDAR with lidar_odometry:=true (the default with terrain_perception): Mid-360 scans matched against
     # a local map of earlier scans give the KF linear position rows in the directions they constrain (degeneracy-aware).
     lidar:
       enable: $(var lidar_odometry)
@@ -382,6 +382,15 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         groundHeight:
           useEstimate: true
           maxStepPerSolve: 0.002
+
+        # Enabled by terrain_perception:=true; the map uses this robot's estimated odom, never scene geometry.
+        terrainPerception:
+          activate: $(var terrain_perception)
+          timeout: 0.5
+          maxStepHeight: 0.12
+          clearance: 0.025
+          maxNormalTilt: 0.35
+          previewTime: 0.5
 
         # No arm: no arm swing.
         armSwing:

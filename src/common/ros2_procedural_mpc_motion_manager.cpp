@@ -8,11 +8,40 @@
 #include <utility>
 
 #include <Eigen/Geometry>
+#include <grid_map_ros/GridMapRosConverter.hpp>
 #include <tf2/time.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 
 namespace legged_robot_mpc_controller
 {
+void Ros2ProceduralMpcMotionManager::subscribeTerrain(
+  const rclcpp_lifecycle::LifecycleNode::SharedPtr& node, const std::string& topic, const std::string& frame)
+{
+  terrain_subscription_ = node->create_subscription<grid_map_msgs::msg::GridMap>(
+    topic, rclcpp::QoS(1).best_effort(), [this, node, frame](grid_map_msgs::msg::GridMap::ConstSharedPtr msg) {
+      if (msg->header.frame_id != frame) {
+        RCLCPP_WARN_THROTTLE(node->get_logger(), *node->get_clock(), 5000,
+          "Rejected terrain frame '%s'; MPC uses '%s'", msg->header.frame_id.c_str(), frame.c_str());
+        return;
+      }
+      grid_map::GridMap map;
+      if (!grid_map::GridMapRosConverter::fromMessage(*msg, map) || !map.exists("elevation") ||
+          !map.exists("known") || !map.exists("segmentation")) return;
+      map.convertToDefaultStartIndex();
+      auto terrain = std::make_shared<ocs2::humanoid::PerceivedTerrain>();
+      terrain->stamp = rclcpp::Time(msg->header.stamp).seconds();
+      terrain->resolution = map.getResolution();
+      map.getPosition(grid_map::Index::Zero(), terrain->origin);
+      terrain->elevation = map.get("elevation");
+      terrain->known = map.get("known");
+      terrain->labels = map.get("segmentation");
+      terrain->fitRegionNormals();
+      switchedModelReferenceManagerPtr_->setPerceivedTerrain(std::move(terrain));
+      RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 10000,
+        "[TERRAIN] received segmented elevation map in %s, stamp %.3f", frame.c_str(), rclcpp::Time(msg->header.stamp).seconds());
+    });
+}
+
 namespace
 {
 

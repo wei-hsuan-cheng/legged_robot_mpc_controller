@@ -427,7 +427,57 @@ Visualization Manager:
       Torque Arrow Scale: 0.5
       Torque Color: 204; 204; 51
       Value: true
-    # Terrain draws the MuJoCo terrain boxes on /terrain_markers (render_rviz_replay.py --terrain-mjcf).
+    # Terrain perception (terrain_perception:=true; empty otherwise): elevation map, planar regions, LiDAR
+    # returns. Terrain draws the MuJoCo terrain boxes on /terrain_markers.
+    - Alpha: 0.8
+      Class: grid_map_rviz_plugin/GridMap
+      Name: Perceived elevation
+      Enabled: true
+      Color Layer: elevation
+      Color Transformer: IntensityLayer
+      Height Layer: elevation
+      Height Transformer: Layer
+      Autocompute Intensity Bounds: true
+      Use Rainbow: true
+      Show Grid Lines: false
+      Grid Cell Decimation: 1
+      History Length: 1
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /terrain/elevation_map/visualization
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Sensed planar regions
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /terrain/plane_segmentation/boundaries
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: Mid-360 returns
+      Alpha: 0.4
+      Color Transformer: AxisColor
+      Axis: Z
+      Position Transformer: XYZ
+      Style: Points
+      Size (Pixels): 2
+      Size (m): 0.008
+      Decay Time: 0
+      Selectable: false
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /terrain/lidar/display
+      Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: Terrain

@@ -1,0 +1,87 @@
+# Mid-360 -> estimated odom TF -> elevation map -> planar regions -> WB-ID contact references.
+# No simulator odometry or scene geometry enters this pipeline.
+lidar_display:
+  ros__parameters:
+    world_frame: odom
+    base_frame: base_link
+    half_extent: 0.7332  # Square side = 3 * nominal robot width = 1.4664 m.
+    voxel: 0.05
+
+elevation_mapping:
+  ros__parameters:
+    world_frame: odom
+    base_frame: base_link
+    input_topic: /livox/lidar
+    output_topic: /terrain/elevation_map
+    map:
+      length_x: 4.0
+      length_y: 2.0
+      resolution: 0.02
+      center_ahead: 0.7
+    sensor:
+      range_noise: 0.02
+      beam_angle: 0.0
+      min_range: 0.1
+      max_range: 6.0
+    fusion:
+      min_variance: 1.0e-5
+      max_variance: 0.0025
+      mahalanobis_threshold: 2.5
+      multi_height_noise: 5.0e-4
+      variance_growth: 2.0e-5
+    visibility:
+      length: 0.3
+      skip: 2.5
+      clearance: 0.02
+    initialization:
+      enabled: true
+# Known flat starting footprint while seated; this is not a terrain map of the course.
+      length_x: 0.8
+      length_y: 0.8
+      height_offset: -0.035
+      variance: 1.0e-4
+    deskew:
+      slices: 10
+      min_spread: 0.002
+    self_filter:
+      enabled: true
+      min: [-0.35, -0.34, -0.45]
+      max: [0.35, 0.34, 0.35]
+
+plane_segmentation:
+  ros__parameters:
+    input_topic: /terrain/elevation_map
+    filtered_topic: /terrain/elevation_map/filtered
+    visualization_topic: /terrain/elevation_map/visualization
+    sensor_frame: mid360_link
+    processing:
+      shadow_max_length: 0.10
+      shadow_floor_window: 0.2
+      shadow_min_clearance: 0.15
+      drop_height: 0.05
+      drop_shadow_max_length: 0.10
+      hole_max_cells: 4
+      median_kernel: 3
+      min_count: 3.0
+      stray_band: 0.05
+      sparse_max_gap: 0.08
+    segmentation:
+      kernel_size: 5
+      local_plane_inclination_threshold_degrees: 35.0
+      plane_inclination_threshold_degrees: 30.0
+      plane_patch_error_threshold: 0.01
+      min_number_points_per_label: 12
+      connectivity: 4
+      planarity_opening_filter: 0
+      include_ransac_refinement: true
+      global_plane_fit_distance_error_threshold: 0.015
+      global_plane_fit_angle_error_threshold_degrees: 25.0
+      ransac:
+        epsilon: 0.015
+        normal_threshold: 25.0
+        iterations: 100
+      contour_margin: 1
+      contour_tolerance: 0.5
+    visualization:
+      line_width: 0.005
+      every: 2

@@ -61,6 +61,7 @@ def main():
     parser.add_argument("--fovy", type=float, help="vertical field of view [deg] (MuJoCo's default 45)")
     parser.add_argument("--size", help="render size WxH (default 1280x720, or RViz's with --rviz-frames)")
     parser.add_argument("--rviz-frames", type=Path, help="stack DIR/rviz_%%05d.png (render_rviz_replay.py) on top")
+    parser.add_argument("--lidar", action="store_true", help="Replay PREFIX_lidar.npz as MuJoCo viewer returns")
     parser.add_argument("--robot", choices=["upkie", "pineapple", "pineapple_manipulator"], default="upkie")
     parser.add_argument("--azimuth", type=float, default=90.0, help="camera azimuth [deg]; 90 looks along +y (from -y)")
     parser.add_argument("--follow-z", type=float, default=FOLLOW_Z, help="--follow: focal point below the base origin [m]")
@@ -120,6 +121,22 @@ def main():
     data = mujoco.MjData(model)
     times = np.array([s["time"] for s in samples])
     addresses = [model.joint(name).qposadr[0] for name in samples[0]["names"]]
+
+    def set_state(target, stamp):
+        i = int(np.clip(np.searchsorted(times, stamp) - 1, 0, len(times) - 2))
+        a = float(np.clip((stamp - times[i]) / (times[i + 1] - times[i]), 0, 1))
+        s0, s1 = samples[i], samples[i + 1]
+        target.qpos[:3] = (1 - a) * np.array(s0["position"]) + a * np.array(s1["position"])
+        q0, q1 = np.array(s0["quaternion_wxyz"]), np.array(s1["quaternion_wxyz"])
+        q = (1 - a) * q0 + a * (q1 if q0 @ q1 >= 0 else -q1)
+        target.qpos[3:7] = q / np.linalg.norm(q)
+        for address, x0, x1 in zip(addresses, s0["q"], s1["q"]):
+            target.qpos[address] = (1 - a) * x0 + a * x1
+
+    lidar = None
+    if args.lidar:
+        from lidar_replay import LidarReplay
+        lidar = LidarReplay(args.prefix + "_lidar.npz", model, set_state)
     big, small = font(30), font(24)
     ffmpeg = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{out_h}",
                                "-r", str(args.fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", out],
@@ -128,15 +145,7 @@ def main():
     with mujoco.Renderer(model, height=rh, width=rw) as renderer:
         for k in range(frames + 1):
             t = start + k * args.speed / args.fps
-            i = int(np.clip(np.searchsorted(times, t) - 1, 0, len(times) - 2))
-            a = float(np.clip((t - times[i]) / (times[i + 1] - times[i]), 0, 1))
-            s0, s1 = samples[i], samples[i + 1]
-            data.qpos[:3] = (1 - a) * np.array(s0["position"]) + a * np.array(s1["position"])
-            q0, q1 = np.array(s0["quaternion_wxyz"]), np.array(s1["quaternion_wxyz"])
-            q = (1 - a) * q0 + a * (q1 if q0 @ q1 >= 0 else -q1)
-            data.qpos[3:7] = q / np.linalg.norm(q)
-            for address, x0, x1 in zip(addresses, s0["q"], s1["q"]):
-                data.qpos[address] = (1 - a) * x0 + a * x1
+            set_state(data, t)
             mujoco.mj_forward(model, data)
             camera = mujoco.MjvCamera()
             camera.type = mujoco.mjtCamera.mjCAMERA_FREE
@@ -145,6 +154,8 @@ def main():
             camera.distance, camera.elevation = camera_at(t)
             camera.azimuth = args.azimuth
             renderer.update_scene(data, camera=camera)
+            if lidar is not None:
+                lidar.draw(renderer.scene, t)
             image = Image.fromarray(renderer.render()).resize((W, row_h), Image.LANCZOS)
             if args.rviz_frames:
                 top = Image.open(args.rviz_frames / f"rviz_{k:05d}.png").convert("RGB").resize((W, row_h), Image.LANCZOS)

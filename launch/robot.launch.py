@@ -179,16 +179,22 @@ def generate_launch_description():
                         "qfrc_applied: unclamped direct generalized-force bypass.",
         ),
         DeclareLaunchArgument(
+            "terrain_perception", default_value="false",
+            description="Pineapple: Mid-360 elevation mapping and segmented terrain feedback using estimated odometry.",),
+        DeclareLaunchArgument(
             "lidar_odometry",
-            default_value="false",
+            default_value=LaunchConfiguration("terrain_perception"),
             description="Pineapple: fuse Mid-360 position fixes into the linear KF (kino + IMU + LiDAR); false: kino + "
-                        "IMU only.",),
+                        "IMU only. Independent of the gait: with terrain_perception:=false the blind MPC runs on it.",),
         DeclareLaunchArgument(
             "enable_lidar",
             default_value=LaunchConfiguration("lidar_odometry"),
             description="Simulate the Livox Mid-360 (PointCloud2 on /livox/lidar). "
                         "Needs mujoco_ros2_control built with lidar support.",
         ),
+        DeclareLaunchArgument(
+            "terrain_perception_file",
+            default_value=os.path.join(mpc_share_dir, "config", "pineapple", "terrain_perception.yaml"),),
         DeclareLaunchArgument("lidar_color", default_value="height",
                               choices=["height", "elevation", "time", "line"],
                               description="MuJoCo lidar overlay colors; L toggles the overlay."),
@@ -286,6 +292,15 @@ def generate_launch_description():
         if robot_name.perform(context) == "h2" and LaunchConfiguration("enable_lidar").perform(context).lower() == "true":
             raise ValueError("The official H2 model does not include the G1 Mid-360 lidar.")
         reference = config[controller]["ros__parameters"]["ocs2"]["reference"]
+        perception = LaunchConfiguration("terrain_perception").perform(context).lower() == "true"
+        if perception:
+            if (robot_name.perform(context) != "pineapple" or
+                LaunchConfiguration("floating_base_source").perform(context) != "state_estimator" or
+                LaunchConfiguration("floating_base_estimator").perform(context) == "none" or
+                LaunchConfiguration("use_mujoco_sim").perform(context).lower() != "true" or
+                LaunchConfiguration("use_fake_hardware").perform(context).lower() == "true" or
+                LaunchConfiguration("enable_lidar").perform(context).lower() != "true"):
+                raise ValueError("terrain_perception requires Pineapple, its floating-base estimator and MuJoCo lidar.")
         if LaunchConfiguration("lidar_odometry").perform(context).lower() == "true" and (
                 LaunchConfiguration("floating_base_estimator").perform(context) != "humanoid_linear_kf" or
                 LaunchConfiguration("enable_lidar").perform(context).lower() != "true"):
@@ -498,6 +513,14 @@ def generate_launch_description():
         }.items(),
     )
 
+    terrain_perception = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(mpc_share_dir, "launch", "terrain_perception.launch.py")),
+        condition=IfCondition(LaunchConfiguration("terrain_perception")),
+        launch_arguments={"config_file": LaunchConfiguration("terrain_perception_file"),
+                          "use_sim_time": use_mujoco_sim,
+                          "rviz": LaunchConfiguration("rviz")}.items(),
+    )
+
     rviz_node = Node(
         package="rviz2",
         executable="rviz2",
@@ -523,7 +546,8 @@ def generate_launch_description():
     def resolve_rviz_config(context):
         # The Orbit views in the RViz config target 'pelvis' (G1's base); follow this robot's base body instead.
         # The rewritten copy lives in /tmp, so RViz's "Save Config" writes there: edit the source to keep a change.
-        # Pineapple's config starts at the MuJoCo viewer's start camera (background_night_pineapple.xml).
+        # Pineapple's config starts at the MuJoCo viewer's start camera (background_night_pineapple.xml); its terrain
+        # perception displays stay empty without terrain_perception.
         source = LaunchConfiguration("rviz_config").perform(context)
         if source == rviz_default and LaunchConfiguration("robot_name").perform(context).startswith("pineapple"):
             source = os.path.join(mpc_share_dir, "config", "rviz", "pineapple.rviz")
@@ -568,6 +592,7 @@ def generate_launch_description():
             environment_state_publisher_node,
             base_command_gui_node,
             base_command_teleop,
+            terrain_perception,
             rviz_node,
         ]
     )

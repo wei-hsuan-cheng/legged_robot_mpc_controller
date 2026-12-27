@@ -42,6 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "legged_robot_mpc_controller/mpc/common/gait/MotionPhaseDefinition.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/StairClimbingPlan.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/TerrainFootholdPlanner.h"
+#include "legged_robot_mpc_controller/mpc/common/reference_manager/PerceivedTerrain.h"
 #include "legged_robot_mpc_controller/mpc/common/swing_foot_planner/SwingTrajectoryPlanner.h"
 
 namespace ocs2::humanoid {
@@ -301,7 +302,19 @@ scalar_t maxOffset = 0.6;
   void setTerrainWalkActive(bool active) { terrainWalkActive_.setBuffer(active); }
   bool isTerrainWalkActive() const { return terrainWalkActive_.get() && terrainFootholdPlannerPtr_ != nullptr; }
   vector3_t getContactNormal(size_t foot, scalar_t time) const {
+    if (perceivedTerrainActive_) return perceivedPlane(foot, time).head<3>();
     return isTerrainWalkActive() ? terrainFootholdPlannerPtr_->getContactNormal(foot, time) : vector3_t(0.0, 0.0, 1.0);
+  }
+  void setPerceivedTerrain(std::shared_ptr<const PerceivedTerrain> terrain) { perceivedTerrain_.setBuffer(std::move(terrain)); }
+  void setTerrainPerceptionSettings(TerrainPerceptionSettings settings) { terrainPerceptionSettings_ = settings; }
+  scalar_t getContactPlaneOffset(size_t foot, scalar_t time) const {
+    if (perceivedTerrainActive_) return perceivedPlane(foot, time)(3);
+    const scalar_t height = swingTrajectoryPtr_->getZpositionConstraint(foot, time);
+    if (isTerrainWalkActive()) {
+      const auto point = terrainFootholdPlannerPtr_->getPlannedFootPosition(foot, time);
+      return getContactNormal(foot, time).dot(point);
+    }
+    return height;
   }
 
   /**
@@ -349,6 +362,20 @@ scalar_t maxOffset = 0.6;
   // Terrain estimate on: the ground under each contact, measured while it is in contact and held in swing.
   feet_array_t<scalar_t> contactGroundHeights_{};
   scalar_t contactGroundOffset_{0.0};
+  BufferedValue<std::shared_ptr<const PerceivedTerrain>> perceivedTerrain_{nullptr};
+  TerrainPerceptionSettings terrainPerceptionSettings_;
+  bool perceivedTerrainActive_{false};
+  scalar_array_t perceivedPlaneTimes_;
+  feet_array_t<std::vector<vector4_t>> perceivedPlanes_;
+  struct PerceivedSwing {
+    scalar_t start{-1e30}, liftOff{0.0}, landing{0.0}, height{-1.0};
+  };
+  feet_array_t<PerceivedSwing> perceivedSwings_{};
+  vector4_t perceivedPlane(size_t foot, scalar_t time) const;
+  void applyPerceivedTerrain(scalar_t initTime, scalar_t finalTime, const vector_t& initState,
+                            const ModeSchedule& schedule, TargetTrajectories& targets,
+                            feet_array_t<scalar_array_t>& liftOff, feet_array_t<scalar_array_t>& touchDown,
+                            scalar_array_t& swingHeights);
 
   PinocchioInterface pinocchioInterface_;
   const MpcRobotModelBase<scalar_t>* mpcRobotModelPtr_;

@@ -139,6 +139,26 @@ class RobotLaunchTest(unittest.TestCase):
             self.assertFalse(any(isinstance(action, DeclareLaunchArgument) and action.name == 'environmentDescription'
                                  for action in description.entities))
 
+    def test_perception_uses_estimated_pineapple_pose_and_enables_lidar(self):
+        source = ROOT / 'config/pineapple/ros2_controllers.yaml'
+        before = source.read_bytes()
+        disabled, _ = self.resolve('pineapple', terrain_perception='false')
+        disabled_config = yaml.safe_load(Path(disabled.launch_configurations['controllers_params_file']).read_text())
+        self.assertIs(disabled_config[WB_ID]['ros__parameters']['ocs2']['reference']['terrainPerception']['activate'], False)
+        context, _ = self.resolve('pineapple', terrain_perception='true')
+        values = context.launch_configurations
+        config = yaml.safe_load(Path(values['controllers_params_file']).read_text())
+        self.assertEqual(values['enable_lidar'], 'true')
+        self.assertTrue(config[WB_ID]['ros__parameters']['ocs2']['reference']['terrainPerception']['activate'])
+        self.assertTrue(values['rviz_resolved_config'].endswith('pineapple.rviz'))
+        self.assertEqual(source.read_bytes(), before)
+        for overrides in ({'floating_base_source': 'ground_truth_state'}, {'enable_lidar': 'false'},
+                          {'floating_base_estimator': 'none'}, {'use_fake_hardware': 'true'}):
+            with self.assertRaisesRegex(ValueError, 'terrain_perception requires'):
+                self.resolve('pineapple', terrain_perception='true', **overrides)
+        with self.assertRaisesRegex(ValueError, 'terrain_perception requires'):
+            self.resolve('upkie', terrain_perception='true')
+
     def test_environment_expands_and_every_piece_combines(self):
         def expand(path):
             root = ET.fromstring(subprocess.check_output(['xacro', str(path)], text=True))

@@ -13,6 +13,9 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   controller_interface
   generate_parameter_library
   geometry_msgs
+  grid_map_core
+  grid_map_msgs
+  grid_map_ros
   hardware_interface
   legged_robot_state_estimator
   nav_msgs
@@ -70,6 +73,7 @@ target_include_directories(legged_robot_humanoid_common_core
 )
 ament_target_dependencies(legged_robot_humanoid_common_core PUBLIC
   ament_index_cpp
+  grid_map_core
   ocs2_core
   ocs2_sqp
   ocs2_msgs
@@ -145,6 +149,8 @@ pluginlib_export_plugin_description_file(
   legged_robot_mpc_controller_plugin.xml
 )
 
+add_subdirectory(src/perception)
+
 install(DIRECTORY include/
   DESTINATION include
 )
@@ -157,6 +163,7 @@ install(DIRECTORY launch config docs description
   PATTERN ".DS_Store" EXCLUDE
 )
 install(PROGRAMS
+  launch/lidar_display.py
   launch/base_command_gui.py
   launch/figure_eight_command.py
   launch/push_recovery_test.py
@@ -193,7 +200,8 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/description/urdf/robots/upkie/upkie.urdf
     ${CMAKE_CURRENT_BINARY_DIR}/test_codegen load_dependent)
   foreach(test_name IN ITEMS wheel_contact_kinematics_test arm_body_collision_test
-      swing_flight_test gait_swing_height_test running_gait_transition_test wb_id_torque_window_test jump_reference_test)
+      swing_flight_test gait_swing_height_test running_gait_transition_test wb_id_torque_window_test jump_reference_test
+      perceived_terrain_test)
     add_executable(${test_name} tests/${test_name}.cpp)
     target_link_libraries(${test_name} PRIVATE legged_robot_humanoid_wb_id_core)
     # These regression executables use assert; keep their checks active in Release builds.
