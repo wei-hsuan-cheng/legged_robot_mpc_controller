@@ -38,13 +38,15 @@ def numeric_parameters(value, prefix=""):
 
 class PineappleVariantsTest(unittest.TestCase):
     def test_locomotion_objective_and_limits_keep_the_original_baseline(self):
-        # Gaits can be tuned independently; the dedicated jump is not a locomotion-cost change.
+        # Gaits can be tuned independently; the dedicated jump is not a locomotion-cost change. The stance width
+        # constraint is the arm-free robot's own.
+        own = ("jump", "stanceWidth")
         armless, armed = (config(robot)[CONTROLLER]["ros__parameters"] for robot in ROBOTS)
         for section in ("control", "bringUp"):
             self.assertEqual(numeric_parameters(armless[section]), numeric_parameters(armed[section]))
         for section in ("costs", "constraints", "solver", "mpc"):
-            a = {k: v for k, v in armless["ocs2"][section].items() if k != "jump"}
-            b = {k: v for k, v in armed["ocs2"][section].items() if k != "jump"}
+            a = {k: v for k, v in armless["ocs2"][section].items() if k not in own}
+            b = {k: v for k, v in armed["ocs2"][section].items() if k not in own}
             self.assertEqual(numeric_parameters(a), numeric_parameters(b))
         for robot in ROBOTS:
             p = config(robot)[CONTROLLER]["ros__parameters"]

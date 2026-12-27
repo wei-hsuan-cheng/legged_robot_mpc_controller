@@ -302,6 +302,13 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           mu: 0.1
           delta: 1.0
 
+        # The tires' sideways span stays near the nominal 0.458 m in every mode: a stepping gait balances with the
+        # body, not by catching it with ever wider footholds (seen in trot and at a step down).
+        stanceWidth:
+          activate: true
+          min: 0.38
+          max: 0.53
+
         jointTorqueLimits:
           # URDF efforts (the MJCF actuator ranges): 27 N m hip/thigh, 40 N m calf, 11 N m wheel.
           activate: true
