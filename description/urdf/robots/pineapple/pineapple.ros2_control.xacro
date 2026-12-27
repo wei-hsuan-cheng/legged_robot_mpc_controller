@@ -56,12 +56,12 @@
     </joint>
   </xacro:macro>
 
-  <!-- Simulation-only ground truth: net contact wrench on a wheel body, its summed normal force and a contact flag
-       above the threshold [N]. The wheel body rotates with the spin, so use normal_force, not force.z. -->
+  <!-- Simulation-only ground truth: net contact wrench on a wheel body (force on the tire, torque about the wheel
+       centre, world axes), its summed normal force and a contact flag above the threshold [N]. -->
   <xacro:macro name="wheel_contact_sensor" params="name body threshold:=2.0">
     <sensor name="${name}">
       <param name="mujoco_contact_body_name">${body}</param>
-      <param name="mujoco_contact_frame">body</param>
+      <param name="mujoco_contact_frame">world</param>
       <param name="mujoco_contact_threshold">${threshold}</param>
       <state_interface name="force.x"/>
       <state_interface name="force.y"/>
