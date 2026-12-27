@@ -1,0 +1,23 @@
+# Pineapple's steps and stairs along world +x (the robot spawns at the origin facing +x; tires at y = +-0.227 m).
+# generate_upkie_course.py format; generated into description/mujoco/terrains/pineapple_stairs.xml (scene:
+# description/mujoco/robots/pineapple/scene_stairs.xml). Flat floor between the sections, for wheel drive.
+#   steps (x = 2.0-6.0 m): two 60 mm steps up a metre apart, a metre on top, two 60 mm steps down.
+#   staircase (x = 8.0-11.2 m): three 125 mm stairs up with 0.4 m treads, a 1.2 m landing, three 125 mm stairs down to
+#     the floor (200 mm stairs are beyond Pineapple's legs).
+upkie_course:
+  half_width: 3.0
+  tiles: rough_tiles.yaml
+  uneven_fields: []
+  ramps: []
+  plateaus:
+    - {name: step_up1, x: [2.0, 3.0], top: 0.06, rgba: "0.8 0.9 1 1"}
+    - {name: step_up2, x: [3.0, 4.0], top: 0.12, rgba: "0.6 0.75 1 1"}
+    - {name: step_top, x: [4.0, 5.0], top: 0.12, rgba: "0.6 0.75 1 1"}
+    - {name: step_down1, x: [5.0, 6.0], top: 0.06, rgba: "0.8 0.9 1 1"}
+    - {name: stair_up1, x: [8.0, 8.4], top: 0.125, rgba: "1 0.9 0.8 1"}
+    - {name: stair_up2, x: [8.4, 8.8], top: 0.25, rgba: "1 0.8 0.65 1"}
+    - {name: stair_up3, x: [8.8, 9.2], top: 0.375, rgba: "1 0.7 0.5 1"}
+    - {name: stair_landing, x: [9.2, 10.4], top: 0.375, rgba: "1 0.7 0.5 1"}
+    - {name: stair_down1, x: [10.4, 10.8], top: 0.25, rgba: "1 0.8 0.65 1"}
+    - {name: stair_down2, x: [10.8, 11.2], top: 0.125, rgba: "1 0.9 0.8 1"}
+  friction: [0.8, 0.005, 0.0001]
