@@ -6,6 +6,7 @@
 
 #include <ocs2_core/Types.h>
 #include <ocs2_core/penalties/penalties/RelaxedBarrierPenalty.h>
+#include <ocs2_core/penalties/penalties/SquaredHingePenalty.h>
 #include <ocs2_mpc/MPC_Settings.h>
 #include <ocs2_pinocchio_interface/PinocchioInterface.h>
 #include <ocs2_robotic_tools/common/RobotInterface.h>
@@ -115,6 +116,12 @@ class WbIdMpcInterface final : public RobotInterface {
     //! |qd_j| <= velocityScaling * the URDF velocity limit on every node.
     scalar_t velocityScaling = 1.0;
     RelaxedBarrierPenalty::Config jointVelocityLimitBarrierConfig{0.1, 1.0};
+
+    //! The tires' sideways span within [stanceWidthMin, stanceWidthMax] (StanceWidthConstraint).
+    bool activateStanceWidth = false;
+    scalar_t stanceWidthMin = 0.3;
+    scalar_t stanceWidthMax = 0.6;
+    SquaredHingePenalty::Config stanceWidthPenaltyConfig{5e5, 0.01};
 
     SwitchedModelReferenceManager::CaptureFootPlacementSettings captureFootPlacement;
     SwitchedModelReferenceManager::ArmSwingSettings armSwing;

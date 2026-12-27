@@ -8,10 +8,12 @@
 #include "legged_robot_mpc_controller/mpc/wb_id/WbIdMpcInterface.h"
 
 #include <ocs2_core/penalties/penalties/RelaxedBarrierPenalty.h>
+#include <ocs2_core/penalties/penalties/SquaredHingePenalty.h>
 #include <ocs2_core/soft_constraint/StateInputSoftConstraint.h>
 #include <ocs2_core/soft_constraint/StateSoftConstraint.h>
 #include <ocs2_pinocchio_interface/PinocchioEndEffectorKinematicsCppAd.h>
 
+#include <legged_robot_mpc_controller/mpc/common/constraint/StanceWidthConstraint.h>
 #include <legged_robot_mpc_controller/mpc/common/cost/EndEffectorFootCost.h>
 #include <legged_robot_mpc_controller/mpc/common/HumanoidCostConstraintFactory.h>
 #include <legged_robot_mpc_controller/mpc/common/HumanoidPreComputation.h>
@@ -169,6 +171,15 @@ void WbIdMpcInterface::setupOptimalControlProblem() {
     problemPtr_->stateSoftConstraintPtr->add(
         "armSelfCollision", std::make_unique<ArmBodyCollisionSoftConstraint>(
             *pinocchioInterfacePtr_, mapping, mpcRobotModelPtr_->getStateDim(), config_.armSelfCollision));
+  }
+  if (config_.activateStanceWidth) {
+    // the tires' sideways span: a stepping gait balances with the body, not with ever wider footholds
+    problemPtr_->stateSoftConstraintPtr->add(
+        "stanceWidth",
+        std::make_unique<StateSoftConstraint>(
+            std::make_unique<StanceWidthConstraint>(config_.stanceWidthMin, config_.stanceWidthMax,
+                                                    *pinocchioInterfacePtr_, *mpcRobotModelADPtr_, modelSettings_),
+            std::make_unique<SquaredHingePenalty>(config_.stanceWidthPenaltyConfig)));
   }
   if (config_.activateJointVelocityLimits) {
     std::unique_ptr<PenaltyBase> penalty = std::make_unique<RelaxedBarrierPenalty>(config_.jointVelocityLimitBarrierConfig);

@@ -186,6 +186,13 @@ def main():
         for body in parent_body.findall("body"):
             add_link(body)
             joints = body.findall("joint")
+            if not joints:
+                joint = ET.SubElement(robot, "joint", name=body.get("name") + "_joint", type="fixed")
+                origin(joint, floats(body.get("pos", "0 0 0"), 3), floats(body.get("quat", "1 0 0 0"), 4))
+                ET.SubElement(joint, "parent", link=parent_body.get("name"))
+                ET.SubElement(joint, "child", link=body.get("name"))
+                recurse(body)
+                continue
             assert len(joints) == 1, body.get("name")
             mj_joint = joints[0]
             name = mj_joint.get("name")

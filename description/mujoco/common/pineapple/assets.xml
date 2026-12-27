@@ -1,4 +1,8 @@
 <mujoco model="pineapple_assets">
+  <mesh name="pineapple_mid360_housing" file="../mid360/housing.stl" inertia="shell" />
+  <mesh name="pineapple_mid360_ring" file="../mid360/ring.stl" inertia="shell" />
+  <mesh name="pineapple_mid360_window" file="../mid360/window.stl" inertia="shell" />
+  <mesh name="pineapple_mid360_connector" file="../mid360/connector.stl" inertia="shell" />
   <mesh file="base_link_0.obj" />
   <mesh file="base_link_1.obj" />
   <mesh file="base_link_2.obj" />

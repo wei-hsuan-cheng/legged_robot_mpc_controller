@@ -198,6 +198,8 @@ class SwitchedModelReferenceManager : public ReferenceManager {
    */
   void setContactGroundOffset(scalar_t offset) { contactGroundOffset_ = offset; }
   bool usesTerrainHeightEstimate() const { return useTerrainHeightEstimate_; }
+  // The ground the last solve's targets were moved to (adaptToCurrentGroundHeight(), rate limited). Solver thread.
+  scalar_t getGroundHeightEstimate() const { return previousGroundHeightEstimate_; }
 
   void setCaptureFootPlacementSettings(const CaptureFootPlacementSettings& settings) {
     captureFootPlacement_ = settings;

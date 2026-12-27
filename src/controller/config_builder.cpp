@@ -188,6 +188,11 @@ ocs2::humanoid::WbIdMpcInterface::Config buildWholeBodyInverseDynamicsMpcConfig(
   config.velocityScaling = p.constraints.jointVelocityLimits.velocityScaling;
   config.jointVelocityLimitBarrierConfig.mu = p.constraints.jointVelocityLimits.mu;
   config.jointVelocityLimitBarrierConfig.delta = p.constraints.jointVelocityLimits.delta;
+  config.activateStanceWidth = p.constraints.stanceWidth.activate;
+  config.stanceWidthMin = p.constraints.stanceWidth.min;
+  config.stanceWidthMax = p.constraints.stanceWidth.max;
+  config.stanceWidthPenaltyConfig.mu = p.constraints.stanceWidth.mu;
+  config.stanceWidthPenaltyConfig.delta = p.constraints.stanceWidth.delta;
 
   // --- costs ---
   checkJointArraySize(p.costs.q.jointPositions, numJoints, "costs.q.jointPositions");

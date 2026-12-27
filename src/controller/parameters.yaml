@@ -430,6 +430,15 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         mu: {type: double, default_value: 0.1, description: "Relaxed log barrier mu of the joint velocity limits"}
         delta: {type: double, default_value: 1.0, description: "Relaxed log barrier delta of the joint velocity
             limits [rad/s]"}
+      stanceWidth:
+        activate: {type: bool, default_value: false, description: "Keep the tires' sideways span (left minus right
+            contact point, in the base's heading frame) within [min, max] in every gait: no ever wider footholds"}
+        min: {type: double, default_value: 0.3, description: "Smallest sideways span of the tires [m]"}
+        max: {type: double, default_value: 0.6, description: "Largest sideways span of the tires [m]"}
+        mu: {type: double, default_value: 500000.0, description: "Squared hinge mu of the span bounds",
+            validation: {gt: [0.0]}}
+        delta: {type: double, default_value: 0.01, description: "The span bounds' penalty starts this far inside
+            them [m]", validation: {gt_eq: [0.0]}}
       swingFootZeroWrench:
         activate: {type: bool, default_value: true, description: "Enable zero contact-wrench equalities for swing feet; disable only for diagnostic ablation"}
     reference:

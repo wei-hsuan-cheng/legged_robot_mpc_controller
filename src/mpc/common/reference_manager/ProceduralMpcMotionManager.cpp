@@ -259,6 +259,15 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
     filteredVelCommand = target.motionCommand;
   } else {
     WalkingVelocityTarget::Output target = walkingVelocityTarget_.evaluate(initTime, finalTime, initState);
+    // The commanded height is above the ground under the tires. These targets are new at every solve, so they start
+    // on that ground; the reference manager moves them only by its change since (adaptToCurrentGroundHeight()).
+    // Without this, the base kept its odom height up a staircase: 12 cm low on the first stair, 25 cm on the second.
+    if (targetMode == TargetMode::BaseTwist && switchedModelReferenceManagerPtr_->usesTerrainHeightEstimate()) {
+      const scalar_t ground = switchedModelReferenceManagerPtr_->getGroundHeightEstimate();
+      for (auto& state : target.targetTrajectories.stateTrajectory) {
+        mpcRobotModelPtr_->adaptBasePoseHeight(state, ground);
+      }
+    }
     switchedModelReferenceManagerPtr_->setTargetTrajectories(std::move(target.targetTrajectories));
     filteredVelCommand = target.conditionedCommand;
   }

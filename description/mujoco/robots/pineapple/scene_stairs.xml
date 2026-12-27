@@ -1,0 +1,5 @@
+<mujoco model="pineapple_scene_stairs">
+  <include file="../../common/scenes/pineapple_scene.xml" />
+  <include file="../../terrains/pineapple_stairs.xml" />
+  <include file="pineapple.xml" />
+</mujoco>

@@ -10,7 +10,9 @@
     <headlight ambient="0.22 0.22 0.22" diffuse="0.28 0.28 0.28" specular="0.1 0.1 0.1" />
     <rgba haze="0 0 0 1" fog="0 0 0 1" />
     <quality shadowsize="4096" offsamples="8" />
-    <global azimuth="-90" elevation="-10" offwidth="1920" offheight="1080" />
+    <!-- Viewer start camera: from behind, 12 deg above the tracked center of mass (pineapple_scene.xml sets the
+         distance); config/rviz/pineapple.rviz starts at the same view. -->
+    <global azimuth="-12" elevation="-12" offwidth="1920" offheight="1080" />
   </visual>
 
   <statistic center="0 0 0.3" extent="0.8" />
