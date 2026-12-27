@@ -247,8 +247,11 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           jointAccelerations: [0.005, 0.005, 0.005, 0.005, 0.005, 0.005, 0.005, 0.005]
           jointTorques: [0.01, 0.01, 0.01, 0.1, 0.01, 0.01, 0.01, 0.1]
 
+        # With terrain perception, only the xy targets of touchdowns the map moved off a step's corner
+        # (terrainPerception.footholdShift); all other weights are zero.
         taskSpaceFootCost:
-          activate: false
+          activate: $(var terrain_perception)
+          weights: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
         captureFootPlacement:
           enabled: false
@@ -383,14 +386,20 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           useEstimate: true
           maxStepPerSolve: 0.002
 
-        # Enabled by terrain_perception:=true; the map uses this robot's estimated odom, never scene geometry.
+        # Enabled by terrain_perception:=true; the map uses this robot's estimated odom, never scene geometry. It sets
+        # only the swing references: each swing lands at the sensed height of its touchdown and lifts the tire 3 cm
+        # over the highest sensed point of its path (swing height 0.06-0.16 m instead of the template's). A touchdown
+        # whose tire would rest on a step's corner moves up to 8 cm along its path to flat ground. A map 2.5 cm off a
+        # stance tire's ground (odometry slipping while a tire spins against a riser) is not used for 1.5 s.
         terrainPerception:
           activate: $(var terrain_perception)
           timeout: 0.5
           maxStepHeight: 0.12
-          clearance: 0.025
-          maxNormalTilt: 0.35
-          previewTime: 0.5
+          clearance: 0.03
+          minSwingHeight: 0.06
+          maxSwingHeight: 0.16
+          footholdShift: 0.08
+          consistency: 0.025
 
         # No arm: no arm swing.
         armSwing:
@@ -434,6 +443,23 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
           walk: {modeSequence: [STANCE, RF, STANCE, LF], switchingTimes: [0.0, 0.3, 0.55, 0.85, 1.1], swingHeight: 0.12}
           trot: {modeSequence: [RF, STANCE, LF, STANCE], switchingTimes: [0.0, 0.25, 0.35, 0.6, 0.7], swingHeight: 0.12}
 
+        # With terrain_perception:=true: trot while a tire track has a height jump of 2.5 cm ahead (released
+        # under 2 cm, 1 s after the last one); wheel drive otherwise. No balance stepping: after 50 and 80 N sideways
+        # pushes while driving, trot raised the peak sideways speed (0.35 -> 0.74 m/s) and turned the 80 N recovery
+        # into a fall; wheel drive alone recovered (both fall at 110 N).
+        autoSwitch:
+          activate: $(var terrain_perception)
+          steppingGait: trot
+          edgeHeight: 0.025
+          releaseEdgeHeight: 0.02
+          edgeBaseline: 0.08
+          lookAhead: 0.2
+          lookAheadTime: 1.0
+          lookBehind: 0.1
+          minDwellTime: 1.0
+          balance: false
+          lateralVelocity: 0.15
+          roll: 0.12
         transitions:
           minDwellTime: 0.2
           switchDelayHorizonFraction: 0.3

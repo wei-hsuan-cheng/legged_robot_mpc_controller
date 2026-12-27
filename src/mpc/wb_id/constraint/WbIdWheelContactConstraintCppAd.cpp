@@ -159,8 +159,7 @@ vector_t WbIdWheelContactConstraintCppAd::getParameters(scalar_t time, const Pre
 
   const auto& swing = *referenceManagerPtr_->getSwingTrajectoryPlanner();
   p.segment<3>(kNormal) = referenceManagerPtr_->getContactNormal(contactIndex_, time);
-  p(kZRef) = type_ == Type::Rolling ? referenceManagerPtr_->getContactPlaneOffset(contactIndex_, time)
-                                  : swing.getZpositionConstraint(contactIndex_, time);
+  p(kZRef) = swing.getZpositionConstraint(contactIndex_, time);
   p(kVzRef) = swing.getZvelocityConstraint(contactIndex_, time);
   p(kAzRef) = swing.getZaccelerationConstraint(contactIndex_, time);
   return p;

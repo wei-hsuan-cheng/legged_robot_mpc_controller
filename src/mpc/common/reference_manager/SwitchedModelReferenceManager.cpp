@@ -32,6 +32,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <legged_robot_mpc_controller/mpc/common/model/DynamicsHelperFunctions.h>
 
+#include <iostream>
+
 #include <pinocchio/algorithm/frames.hpp>
 #include <pinocchio/algorithm/kinematics.hpp>
 
@@ -262,7 +264,6 @@ void SwitchedModelReferenceManager::modifyReferences(scalar_t initTime,
   terrainWalkActive_.updateFromBuffer();
   baseTrackingMode_.updateFromBuffer();
   perceivedTerrain_.updateFromBuffer();
-  perceivedTerrainActive_ = false;
 
   const auto timeHorizon = finalTime - initTime;
   modeSchedule = gaitSchedulePtr_->getModeSchedule(initTime - timeHorizon, finalTime + timeHorizon);
@@ -369,125 +370,153 @@ void SwitchedModelReferenceManager::modifyReferences(scalar_t initTime,
   updateCaptureFootholds(initTime, initState);
 }
 
-vector4_t SwitchedModelReferenceManager::perceivedPlane(size_t foot, scalar_t time) const {
-  const auto upper = std::upper_bound(perceivedPlaneTimes_.begin(), perceivedPlaneTimes_.end(), time);
-  const size_t index = upper == perceivedPlaneTimes_.begin() ? 0 : static_cast<size_t>(upper - perceivedPlaneTimes_.begin() - 1);
-  return perceivedPlanes_[foot][index];
-}
-
 void SwitchedModelReferenceManager::applyPerceivedTerrain(
     scalar_t initTime, scalar_t finalTime, const vector_t& initState, const ModeSchedule& schedule,
     TargetTrajectories& targets, feet_array_t<scalar_array_t>& liftOff,
     feet_array_t<scalar_array_t>& touchDown, scalar_array_t& swingHeights) {
+  // Swing references only: where each future swing lands and how high it lifts. Without a fresh map, or where the
+  // map does not cover a swing, the proprioceptive references stay.
   const auto& settings = terrainPerceptionSettings_;
   const auto& terrain = perceivedTerrain_.get();
+  for (auto& footholds : perceivedFootholds_) footholds.clear();
+  if (!terrain || !terrain->fresh(initTime, settings.timeout)) return;
   const auto feet = computeFeetPositions(initState);
   const vector2_t velocity = mpcRobotModelPtr_->getBaseComLinearVelocity(targets.getDesiredState(initTime)).head<2>();
-  const auto stopHorizontalReference = [&] {
-    const size_t start = mpcRobotModelPtr_->getBaseComVelocityStartindex();
-    const auto base = mpcRobotModelPtr_->getBasePose(initState);
-    for (auto& x : targets.stateTrajectory) {
-      x.segment<2>(start).setZero();
-      auto pose = mpcRobotModelPtr_->getBasePose(x);
-      pose.head<2>() = base.head<2>();
-      mpcRobotModelPtr_->setBasePose(x, pose);
-    }
-  };
-  if (!terrain || !terrain->fresh(initTime, settings.timeout)) {
-    stopHorizontalReference();
-    return;
-  }
-  // Unknown is not a flat floor: stop forward intent when either wheel's preview leaves known terrain.
-  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
-    const vector2_t from = feet[foot].head<2>();
-    const vector2_t to = from + settings.previewTime * velocity;
-    const auto startSurface = terrain->sample(from);
-    const auto endSurface = terrain->sample(to);
-    const auto maximum = terrain->maximumAlong(from, to);
-    if (!startSurface || !endSurface || !maximum ||
-        *maximum - startSurface->height > settings.maxStepHeight ||
-        startSurface->height - endSurface->height > settings.maxStepHeight) {
-      stopHorizontalReference();
-      return;
-    }
-  }
   const size_t phases = schedule.modeSequence.size();
   if (swingHeights.empty()) swingHeights.assign(phases, -1.0);
   const auto& swingConfig = swingTrajectoryPtr_->getConfig();
-  // Maintain the proprioceptive support datum; use perception for relative future terrain, not to reset the KF.
+  // The map's heights are relative: a standing tire's map ground is tied to its proprioceptive ground height.
+  // Tires rest on the highest mapped point under their circle, at a step its corner.
+  const auto flags = modeNumber2StanceLeg(schedule.modeAtTime(initTime));
+  const scalar_t yaw = mpcRobotModelPtr_->getBaseOrientationEulerZYX(initState)(0);
+  const vector2_t heading(std::cos(yaw), std::sin(yaw));
+  feet_array_t<double> footDatum{};
   double datum = 0.0;
+  double worst = 0.0;
   size_t anchors = 0;
-  const auto currentFlags = schedule.modeAtTime(initTime);
-  const auto flags = modeNumber2StanceLeg(currentFlags);
   for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
-    const auto surface = terrain->sample(feet[foot].head<2>());
-    if (flags[foot] && surface) { datum += contactGroundHeights_[foot] - surface->height; ++anchors; }
-  }
-  if (anchors) datum /= static_cast<double>(anchors);
-  datum = std::clamp(datum, -0.10, 0.10);
-  perceivedPlaneTimes_.clear();
-  for (double time = initTime; time < finalTime + 0.025; time += 0.025) perceivedPlaneTimes_.push_back(time);
-  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
-    // Split-height supports must not pull each other toward their mean map error.
-    const auto currentSurface = terrain->sample(feet[foot].head<2>());
-    const double footDatum = flags[foot] && currentSurface ?
-        std::clamp(contactGroundHeights_[foot] - currentSurface->height, -0.10, 0.10) : datum;
-    perceivedPlanes_[foot].clear();
-    for (double time : perceivedPlaneTimes_) {
-      const vector2_t xy = feet[foot].head<2>() + velocity * (time - initTime);
-      auto surface = terrain->sample(xy);
-      vector3_t normal = vector3_t::UnitZ();
-      double height = contactGroundHeights_[foot];
-      if (surface) {
-        height = surface->height + footDatum;
-        if (surface->normal.z() >= std::cos(settings.maxNormalTilt)) normal = surface->normal;
-      }
-      vector4_t plane;
-      plane.head<3>() = normal;
-      plane(3) = normal.dot(vector3_t(xy.x(), xy.y(), height));
-      perceivedPlanes_[foot].push_back(plane);
+    const auto contact = terrain->tireContactHeight(feet[foot].head<2>(), heading, contactGroundOffset_);
+    if (flags[foot] && contact) {
+      const double offset = contactGroundHeights_[foot] - *contact;
+      if (std::abs(offset) > std::abs(worst)) worst = offset;
+      footDatum[foot] = std::clamp(offset, -0.10, 0.10);
+      datum += footDatum[foot];
+      ++anchors;
     }
+  }
+  if (anchors == 0) return;
+  // With aligned odometry a stance tire's datum is map noise (p95 about 1 cm over the gauntlet). A tire spinning
+  // against a riser slides the odometry, and the map with it, under the tires: then the map's steps are not where it
+  // shows them, and new swings keep the proprioceptive references until the tires stand on consistent ground.
+  if (settings.consistency > 0.0 && std::abs(worst) > settings.consistency) {
+    if (!std::isfinite(inconsistentSince_)) inconsistentSince_ = initTime;
+    if (initTime - inconsistentSince_ >= settings.consistencyTime) {
+      if (initTime >= distrustUntil_.load()) {
+        std::cout << "[TerrainPerception] t=" << initTime << " map " << worst
+                  << " m off the stance tire's ground: proprioceptive swings" << std::endl;
+      }
+      distrustUntil_.store(initTime + settings.consistencyHold);
+    }
+  } else {
+    inconsistentSince_ = std::numeric_limits<scalar_t>::quiet_NaN();
+  }
+  const bool trusted = initTime >= distrustUntil_.load();
+  datum /= static_cast<double>(anchors);
+  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
+    if (!flags[foot]) footDatum[foot] = datum;
+  }
+  const double reach = 0.5 * contactGroundOffset_;  // half a wheel radius past the touchdown point
+  // A tire rests on a corner when its circle meets the map higher than the cell below its center: a step up less
+  // than a radius ahead, or a drop just behind. It slides off or must climb a step the contact model does not know.
+  // Unknown ground is no reason to move a touchdown, nor a place to move it to.
+  enum class Rest { Unknown, Flat, Corner };
+  const auto restAt = [&](const vector2_t& p, const vector2_t& along) {
+    const auto contact = terrain->tireContactHeight(p, along, contactGroundOffset_);
+    const auto below = terrain->cell(p);
+    if (!contact || !below) return Rest::Unknown;
+    return *contact - below->height <= settings.cornerTolerance ? Rest::Flat : Rest::Corner;
+  };
+  const auto around = [&](const vector2_t& p, const vector2_t& along, Rest rest) {  // any of the three is rest
+    for (const double offset : {-settings.footholdMargin, 0.0, settings.footholdMargin}) {
+      if (restAt(p + offset * along, along) == rest) return true;
+    }
+    return false;
+  };
+  const auto flatAround = [&](const vector2_t& p, const vector2_t& along) {
+    return !around(p, along, Rest::Corner) && !around(p, along, Rest::Unknown);
+  };
+  for (size_t foot = 0; foot < N_CONTACTS; ++foot) {
     double ground = contactGroundHeights_[foot];
     for (size_t p = 0; p < phases; ++p) {
-      if (modeNumber2StanceLeg(schedule.modeSequence[p])[foot]) {
-        liftOff[foot][p] = ground;
-        continue;
-      }
+      if (modeNumber2StanceLeg(schedule.modeSequence[p])[foot]) continue;
       const size_t start = p;
       while (p + 1 < phases && !modeNumber2StanceLeg(schedule.modeSequence[p+1])[foot]) ++p;
       const double takeoff = start == 0 ? initTime : schedule.eventTimes[start-1];
       const double touchdown = p < schedule.eventTimes.size() ? schedule.eventTimes[p] : finalTime;
       if (touchdown <= initTime) continue;  // past modes are history, not new touchdown predictions
+      // an untrusted map plans no swing; one already latched in flight keeps its references
+      if (!trusted && !(takeoff <= initTime && std::abs(perceivedSwings_[foot].start - takeoff) <= 1e-6)) break;
+      double landing = touchDown[foot][start] - swingConfig.touchDownHeightOffset;
+      double height = swingHeights[start];
       const vector2_t from = feet[foot].head<2>() + velocity * std::max(0.0, takeoff - initTime);
       const vector2_t to = feet[foot].head<2>() + velocity * std::max(0.0, touchdown - initTime);
-      const auto surface = terrain->sample(to);
-      const auto maximum = terrain->maximumAlong(from, to);
-      double landing = ground;
-      if (surface && maximum && std::abs(surface->height + footDatum - ground) <= settings.maxStepHeight) {
-        landing = surface->height + footDatum;
+      const vector2_t ahead = (to - from).norm() > 1e-6 ? vector2_t((to - from).normalized()) : vector2_t::Zero();
+      // the touchdown: as predicted, or the nearest point ahead along the path where the tire sits flat (behind only
+      // if there is none): moved back from a riser the tire is parked against it, and the next stance rolls into it
+      const vector2_t along = (to - from).norm() > 1e-6 ? ahead : heading;
+      vector2_t foothold = to;
+      bool moved = false;
+      if (settings.footholdShift > 0.0 && around(to, along, Rest::Corner)) {
+        for (const double sign : {1.0, -1.0}) {
+          for (double shift = terrain->resolution; shift <= settings.footholdShift + 1e-9 && !moved;
+               shift += terrain->resolution) {
+            if (flatAround(to + sign * shift * along, along)) {
+              foothold = to + sign * shift * along;
+              moved = true;
+            }
+          }
+        }
+      }
+      const auto contact = terrain->tireContactHeight(foothold, along, contactGroundOffset_);
+      const auto maximum = terrain->maximumAlong(from, foothold + reach * ahead);
+      if (contact && maximum && std::abs(*contact + footDatum[foot] - ground) <= settings.maxStepHeight) {
+        landing = *contact + footDatum[foot];
+        // step higher or lower: the apex clears the highest sensed point of the path, within the configured range
         const double scaling = std::min(1.0, (touchdown - takeoff) / swingConfig.swingTimeScale);
-        const double clearance = std::max(0.0, *maximum + footDatum + settings.clearance - std::max(ground, landing));
-        const double original = swingHeights[start] < 0.0 ? swingConfig.swingHeight : swingHeights[start];
-        swingHeights[start] = std::max(original, clearance / std::max(scaling, 0.1));
+        const double rise = *maximum + footDatum[foot] + settings.clearance - std::max(ground, landing);
+        height = std::clamp(rise / std::max(scaling, 0.1), settings.minSwingHeight, settings.maxSwingHeight);
       }
       // Commit at lift-off: map noise or a moving preview must not reshape a spline already in progress.
       if (takeoff <= initTime) {
         auto& swing = perceivedSwings_[foot];
         if (std::abs(swing.start - takeoff) > 1e-6) {
-          swing = {takeoff, ground, landing, swingHeights[start]};
+          swing = {takeoff, ground, landing, height, foothold, moved};
+          if (moved) {
+            std::cout << "[TerrainFoothold] t=" << takeoff << " " << (foot == 0 ? "left" : "right")
+                      << " touchdown moved " << (foothold - to).dot(along) << " m off a corner, landing " << landing
+                      << " m" << std::endl;
+          }
         }
         ground = swing.liftOff;
         landing = swing.landing;
-        swingHeights[start] = swing.height;
+        height = swing.height;
+        foothold = swing.foothold;
+        moved = swing.moved;
       }
+      if (moved) {
+        perceivedFootholds_[foot].push_back({takeoff, touchdown, vector3_t(foothold.x(), foothold.y(), landing)});
+      }
+      swingHeights[start] = height;
       for (size_t k = start; k <= p; ++k) {
         liftOff[foot][k] = ground;
         touchDown[foot][k] = landing + swingConfig.touchDownHeightOffset;
       }
       ground = landing;
+      for (size_t k = p + 1; k < phases && modeNumber2StanceLeg(schedule.modeSequence[k])[foot]; ++k) {
+        liftOff[foot][k] = ground;
+      }
     }
   }
-  perceivedTerrainActive_ = true;
 }
 
 /******************************************************************************************************/
@@ -668,6 +697,16 @@ bool SwitchedModelReferenceManager::getSwingFootholdReference(size_t foot,
                                                               scalar_t time,
                                                               vector3_t& positionReference,
                                                               scalar_t& trackingWeight) const {
+  // A touchdown the perceived map moved off a corner (applyPerceivedTerrain), during its swing.
+  if (foot < perceivedFootholds_.size()) {
+    for (const auto& foothold : perceivedFootholds_[foot]) {
+      if (time >= foothold.start && time <= foothold.end) {
+        positionReference = foothold.position;
+        trackingWeight = terrainPerceptionSettings_.footholdWeight;
+        return true;
+      }
+    }
+  }
   // Terrain-aware plans win: they encode real geometry, whereas the capture-point
   // foothold below assumes flat ground.
   const auto& stairPlanForFoothold = stairClimbingPlan_.get();

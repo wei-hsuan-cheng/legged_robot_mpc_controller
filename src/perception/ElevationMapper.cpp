@@ -79,25 +79,42 @@ ElevationMapper::ScanStats ElevationMapper::addScan(const std::vector<Eigen::Vec
     variance.array() += static_cast<float>(settings_.varianceGrowth * (time - lastTime_));
   }
   lastTime_ = time;
-  // per cell the highest point of the scan (the top surface: points on a vertical face below it are not the ground)
+  // per cell the top surface of the scan: its highest point, then the inverse-variance mean of the points within the
+  // Mahalanobis gate of it. Points on a vertical face below the top are not the ground; the mean, not the highest
+  // point, keeps the range noise of near, steep rays from raising the cell (the max of n noisy returns is biased).
   const grid_map::Size size = map_.getSize();
   const int n = size(0) * size(1);
   std::vector<float> best(static_cast<std::size_t>(n), -std::numeric_limits<float>::infinity());
   std::vector<float> bestVariance(static_cast<std::size_t>(n), 0.0f);
-  std::vector<int> touched;
+  std::vector<int> touched, cellOf(points.size(), -1);
   for (std::size_t k = 0; k < points.size(); ++k) {
     grid_map::Index index;
     // grid_map takes a point on the map's lower edge as inside but returns the index one past the last cell
     if (!map_.getIndex(points[k].head<2>(), index) || !grid_map::checkIfIndexInRange(index, size)) continue;
     ++stats.points;
     const int linear = index(0) + index(1) * size(0);
+    cellOf[k] = linear;
     if (best[linear] == -std::numeric_limits<float>::infinity()) touched.push_back(linear);
     if (points[k].z() > best[linear]) {
       best[linear] = static_cast<float>(points[k].z());
       bestVariance[linear] = static_cast<float>(variances[k]);
     }
   }
+  std::vector<double> weight(static_cast<std::size_t>(n), 0.0), weighted(static_cast<std::size_t>(n), 0.0);
+  for (std::size_t k = 0; k < points.size(); ++k) {
+    const int linear = cellOf[k];
+    if (linear < 0) continue;
+    const double v = std::max(variances[k], settings_.minVariance);
+    if (best[linear] - points[k].z() > settings_.mahalanobisThreshold * std::sqrt(v + bestVariance[linear])) continue;
+    weight[linear] += 1.0 / v;
+    weighted[linear] += points[k].z() / v;
+  }
+  for (const int linear : touched) {
+    best[linear] = static_cast<float>(weighted[linear] / weight[linear]);
+    bestVariance[linear] = static_cast<float>(1.0 / weight[linear]);
+  }
   stats.cells = static_cast<int>(touched.size());
+  if (settings_.driftCompensation) compensateDrift(best, touched, stats);
   const float minVariance = static_cast<float>(settings_.minVariance);
   const float maxVariance = static_cast<float>(settings_.maxVariance);
   for (const int linear : touched) {
@@ -127,6 +144,28 @@ ElevationMapper::ScanStats ElevationMapper::addScan(const std::vector<Eigen::Vec
   }
   if (!origins.empty() && settings_.visibilityLength > 0.0) visibilityCleanup(points, origins, stats);
   return stats;
+}
+
+void ElevationMapper::compensateDrift(const std::vector<float>& best, const std::vector<int>& touched,
+                                      ScanStats& stats) {
+  auto& elevation = map_["elevation"];
+  const auto& variance = map_["variance"];
+  const grid_map::Size size = map_.getSize();
+  std::vector<float> differences;
+  differences.reserve(touched.size());
+  for (const int linear : touched) {
+    const int i = linear % size(0), j = linear / size(0);
+    const float h = elevation(i, j), v = variance(i, j);
+    if (!std::isfinite(h) || !std::isfinite(v) || v > settings_.driftMaxVariance) continue;
+    const float d = best[linear] - h;
+    if (std::abs(d) <= settings_.driftInlier) differences.push_back(d);
+  }
+  stats.driftCells = static_cast<int>(differences.size());
+  if (stats.driftCells < settings_.driftMinCells) return;
+  auto middle = differences.begin() + differences.size() / 2;
+  std::nth_element(differences.begin(), middle, differences.end());
+  stats.drift = std::clamp(static_cast<double>(*middle), -settings_.driftMaxStep, settings_.driftMaxStep);
+  elevation.array() += static_cast<float>(stats.drift);  // NaN (unknown) cells stay NaN
 }
 
 void ElevationMapper::visibilityCleanup(const std::vector<Eigen::Vector3d>& points,

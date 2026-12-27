@@ -18,7 +18,8 @@ void Ros2ProceduralMpcMotionManager::subscribeTerrain(
   const rclcpp_lifecycle::LifecycleNode::SharedPtr& node, const std::string& topic, const std::string& frame)
 {
   terrain_subscription_ = node->create_subscription<grid_map_msgs::msg::GridMap>(
-    topic, rclcpp::QoS(1).best_effort(), [this, node, frame](grid_map_msgs::msg::GridMap::ConstSharedPtr msg) {
+    // Reliable: a best-effort subscription lost about 40 % of these ~0.5 MB maps, which then looked stale.
+    topic, rclcpp::QoS(1).reliable(), [this, node, frame](grid_map_msgs::msg::GridMap::ConstSharedPtr msg) {
       if (msg->header.frame_id != frame) {
         RCLCPP_WARN_THROTTLE(node->get_logger(), *node->get_clock(), 5000,
           "Rejected terrain frame '%s'; MPC uses '%s'", msg->header.frame_id.c_str(), frame.c_str());
@@ -36,6 +37,7 @@ void Ros2ProceduralMpcMotionManager::subscribeTerrain(
       terrain->known = map.get("known");
       terrain->labels = map.get("segmentation");
       terrain->fitRegionNormals();
+      setPerceivedTerrain(terrain);
       switchedModelReferenceManagerPtr_->setPerceivedTerrain(std::move(terrain));
       RCLCPP_INFO_THROTTLE(node->get_logger(), *node->get_clock(), 10000,
         "[TERRAIN] received segmented elevation map in %s, stamp %.3f", frame.c_str(), rclcpp::Time(msg->header.stamp).seconds());

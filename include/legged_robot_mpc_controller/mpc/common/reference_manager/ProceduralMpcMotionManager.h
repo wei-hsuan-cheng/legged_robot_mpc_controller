@@ -53,6 +53,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "legged_robot_mpc_controller/mpc/common/target/WalkingVelocityTarget.h"
 #include "legged_robot_mpc_controller/mpc/common/target/BasePoseTarget.h"
 #include "legged_robot_mpc_controller/mpc/common/reference_manager/SwitchedModelReferenceManager.h"
+#include "legged_robot_mpc_controller/mpc/common/reference_manager/TerrainGaitSupervisor.h"
 
 namespace ocs2::humanoid {
 
@@ -159,6 +160,12 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
 
   TargetMode getTargetMode() const { return targetMode_.load(std::memory_order_acquire); }
 
+  /// Terrain- and balance-driven choice between the gait ladder and a stepping gait (TerrainGaitSupervisor). Set
+  /// before the MPC starts; an operator's gait request still overrides it.
+  void setTerrainGaitSettings(const TerrainGaitSettings& settings, scalar_t mapTimeout);
+  /// The latest sensed terrain for the gait choice. Thread-safe.
+  void setPerceivedTerrain(std::shared_ptr<const PerceivedTerrain> terrain);
+
   static bool transitionToFasterGait(const vector4_t& velCommandVec, const vector6_t& baseVelocity, const GaitModeStateConfig& cfg);
 
   static bool transitionToSlowerGait(const vector4_t& velCommandVec, const vector6_t& baseVelocity, const GaitModeStateConfig& cfg);
@@ -219,6 +226,16 @@ class ProceduralMpcMotionManager : public SolverSynchronizedModule {
 
   /// Handles TargetMode::StairClimb inside preSolverRun (solver thread).
   void runStairClimbing(scalar_t initTime, const vector_t& initState);
+
+  // Terrain gait: the supervisor and its state are the solver thread's; the map comes from the ROS thread.
+  std::unique_ptr<TerrainGaitSupervisor> terrainGait_;
+  scalar_t terrainMapTimeout_{0.5};
+  std::mutex perceivedTerrainMutex_;
+  std::shared_ptr<const PerceivedTerrain> perceivedTerrain_;
+  bool terrainGaitActive_{false};
+  TerrainGaitSupervisor::Reason terrainGaitReason_{TerrainGaitSupervisor::Reason::None};
+  /** Solver thread: whether the supervisor holds the stepping gait for this solve (logs its changes). */
+  bool updateTerrainGait(scalar_t initTime, const vector_t& initState, const vector4_t& command);
 };
 
 }  // namespace ocs2::humanoid

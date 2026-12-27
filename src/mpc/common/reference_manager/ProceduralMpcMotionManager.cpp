@@ -304,6 +304,8 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
     requestedGait.clear();
   }
 
+  const bool terrainStepping = targetMode == TargetMode::BaseTwist && updateTerrainGait(initTime, initState,
+                                                                                         filteredVelCommand);
   if (!requestedGait.empty()) {
     // An explicitly requested template overrides the velocity ladder while it is set.
     currentGaitMode_ = 0;
@@ -312,6 +314,16 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
   } else if (requestedGaitActive_) {
     // Released: back to the ladder from its first rung.
     requestedGaitActive_ = false;
+    currentGaitMode_ = 0;
+    currentGaitCommand_ = gaitModeStates_[0].gaitCommand;
+    lastGaitChangeTime_ = initTime;
+  } else if (terrainStepping) {
+    // The terrain or the robot's balance asks for steps; the ladder resumes from its first rung afterwards.
+    terrainGaitActive_ = true;
+    currentGaitMode_ = 0;
+    currentGaitCommand_ = terrainGait_->settings().steppingGait;
+  } else if (terrainGaitActive_) {
+    terrainGaitActive_ = false;
     currentGaitMode_ = 0;
     currentGaitCommand_ = gaitModeStates_[0].gaitCommand;
     lastGaitChangeTime_ = initTime;
@@ -358,6 +370,69 @@ void ProceduralMpcMotionManager::preSolverRun(scalar_t initTime,
                                             gaitSwitchDelayHorizonFraction_);
     lastGaitCommand_ = currentGaitCommand_;
   }
+}
+
+/******************************************************************************************************/
+/******************************************************************************************************/
+/******************************************************************************************************/
+
+void ProceduralMpcMotionManager::setTerrainGaitSettings(const TerrainGaitSettings& settings, scalar_t mapTimeout) {
+  if (!settings.enabled) {
+    terrainGait_.reset();
+    return;
+  }
+  if (gaitMap_.count(settings.steppingGait) == 0) {
+    throw std::invalid_argument("[ProceduralMpcMotionManager] terrain gait '" + settings.steppingGait +
+                                "' is not a gait template");
+  }
+  terrainGait_ = std::make_unique<TerrainGaitSupervisor>(settings);
+  terrainMapTimeout_ = mapTimeout;
+}
+
+void ProceduralMpcMotionManager::setPerceivedTerrain(std::shared_ptr<const PerceivedTerrain> terrain) {
+  std::lock_guard<std::mutex> lock(perceivedTerrainMutex_);
+  perceivedTerrain_ = std::move(terrain);
+}
+
+bool ProceduralMpcMotionManager::updateTerrainGait(scalar_t initTime, const vector_t& initState,
+                                                   const vector4_t& command) {
+  if (!terrainGait_) return false;
+  TerrainGaitSupervisor::Input input;
+  input.time = initTime;
+  {
+    std::lock_guard<std::mutex> lock(perceivedTerrainMutex_);
+    input.terrain = perceivedTerrain_;
+  }
+  input.mapTimeout = terrainMapTimeout_;
+  input.mapTrusted = switchedModelReferenceManagerPtr_->perceivedTerrainTrusted(initTime);
+  const auto feet = switchedModelReferenceManagerPtr_->computeFeetPositions(initState);
+  for (size_t foot = 0; foot < 2 && foot < feet.size(); ++foot) input.tires[foot] = feet[foot].head<2>();
+  const vector3_t euler = mpcRobotModelPtr_->getBaseOrientationEulerZYX(initState);  // yaw, pitch, roll
+  input.yaw = euler(0);
+  input.roll = euler(2);
+  const vector3_t velocity = mpcRobotModelPtr_->getBaseComLinearVelocity(initState);
+  input.lateralVelocity = -std::sin(input.yaw) * velocity(0) + std::cos(input.yaw) * velocity(1);
+  input.command << command(0), command(1), command(3);
+  const auto decision = terrainGait_->update(input);
+  if (decision.stepping != terrainGaitActive_ ||
+      (decision.stepping && decision.reason != terrainGaitReason_ &&
+       decision.reason != TerrainGaitSupervisor::Reason::Dwell)) {
+    std::cout << "[TerrainGait] t=" << initTime << " " << (decision.stepping ? terrainGait_->settings().steppingGait
+                                                                              : gaitModeStates_[0].gaitCommand)
+              << " (" << TerrainGaitSupervisor::name(decision.reason) << ")";
+    if (decision.reason == TerrainGaitSupervisor::Reason::Edge) {
+      std::cout << ": jump " << decision.edge.height << " m at " << decision.edge.distance << " m on the "
+                << (decision.track == 0 ? "left" : "right") << " track";
+    } else if (decision.reason == TerrainGaitSupervisor::Reason::Unknown) {
+      std::cout << ": unknown from " << decision.edge.unknownDistance << " m on the "
+                << (decision.track == 0 ? "left" : "right") << " track";
+    } else if (decision.reason == TerrainGaitSupervisor::Reason::Balance) {
+      std::cout << ": lateral " << input.lateralVelocity << " m/s, roll " << input.roll << " rad";
+    }
+    std::cout << (decision.mapFresh ? "" : ", no fresh map") << std::endl;
+  }
+  if (decision.reason != TerrainGaitSupervisor::Reason::Dwell) terrainGaitReason_ = decision.reason;
+  return decision.stepping;
 }
 
 /******************************************************************************************************/

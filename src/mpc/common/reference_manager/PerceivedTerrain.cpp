@@ -56,6 +56,18 @@ std::optional<PerceivedTerrain::Surface> PerceivedTerrain::sample(const Eigen::V
   return Surface{z - normal.head<2>().dot(xy - center) / normal.z(), normal};
 }
 
+std::optional<PerceivedTerrain::Cell> PerceivedTerrain::cell(const Eigen::Vector2d& xy) const {
+  if (!xy.allFinite() || !(resolution > 0.0)) return std::nullopt;
+  const Eigen::Vector2d index = (origin - xy) / resolution;
+  const int i = static_cast<int>(std::floor(index.x() + 0.5));
+  const int j = static_cast<int>(std::floor(index.y() + 0.5));
+  if (i < 0 || j < 0 || i >= elevation.rows() || j >= elevation.cols()) return std::nullopt;
+  const double z = elevation(i,j);
+  if (!std::isfinite(z) || !std::isfinite(known(i,j)) || known(i,j) < 0.5) return std::nullopt;
+  const float label = labels.size() == elevation.size() ? labels(i,j) : 0.0f;
+  return Cell{z, std::isfinite(label) && label > 0.0f ? static_cast<int>(label) : 0};
+}
+
 std::optional<double> PerceivedTerrain::maximumAlong(const Eigen::Vector2d& from, const Eigen::Vector2d& to) const {
   if (!(resolution > 0.0) || !from.allFinite() || !to.allFinite() ||
       (to - from).norm() > resolution * (elevation.rows() + elevation.cols())) return std::nullopt;
@@ -67,6 +79,22 @@ std::optional<double> PerceivedTerrain::maximumAlong(const Eigen::Vector2d& from
     maximum = std::max(maximum, surface->height);
   }
   return maximum;
+}
+
+std::optional<double> PerceivedTerrain::tireContactHeight(const Eigen::Vector2d& xy, const Eigen::Vector2d& direction,
+                                                          double radius) const {
+  const auto center = cell(xy);
+  if (!center) return std::nullopt;
+  if (!(radius > 0.0) || !direction.allFinite() || direction.norm() < 1e-6) return center->height;
+  const Eigen::Vector2d along = direction.normalized();
+  double contact = center->height;
+  for (double s = resolution; s < radius; s += resolution) {
+    const double drop = radius - std::sqrt(radius * radius - s * s);
+    for (const double side : {-1.0, 1.0}) {
+      if (const auto point = cell(xy + side * s * along)) contact = std::max(contact, point->height - drop);
+    }
+  }
+  return contact;
 }
 
 }  // namespace ocs2::humanoid

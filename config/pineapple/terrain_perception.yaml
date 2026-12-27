@@ -29,6 +29,13 @@ elevation_mapping:
       mahalanobis_threshold: 2.5
       multi_height_noise: 5.0e-4
       variance_growth: 2.0e-5
+    # The KF's odom height drifts on ramps (it does not observe it); each scan's median offset to the map moves it.
+    drift:
+      enabled: true
+      min_cells: 100
+      max_variance: 4.0e-4
+      inlier: 0.05
+      max_step: 0.03
     visibility:
       length: 0.3
       skip: 2.5
@@ -74,10 +81,12 @@ plane_segmentation:
       connectivity: 4
       planarity_opening_filter: 0
       include_ransac_refinement: true
-      global_plane_fit_distance_error_threshold: 0.015
+      # 0.8 cm (was 1.5 cm): ground and a 2-3 cm tile no longer fit one plane (replayed gauntlet scans: 5.7 % -> 0 %
+      # of sensed steps >= 2.5 cm inside one plane, 19 -> 35 planes per map, 97.6 -> 96.3 % of known cells planar)
+      global_plane_fit_distance_error_threshold: 0.008
       global_plane_fit_angle_error_threshold_degrees: 25.0
       ransac:
-        epsilon: 0.015
+        epsilon: 0.008
         normal_threshold: 25.0
         iterations: 100
       contour_margin: 1

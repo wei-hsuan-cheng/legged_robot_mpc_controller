@@ -281,8 +281,33 @@ controller_interface::CallbackReturn HumanoidWholeBodyInverseDynamicsMpcControll
       }
       const auto& p = parameters_.ocs2.reference.terrainPerception;
       mpc_interface_->getSwitchedModelReferenceManagerPtr()->setTerrainPerceptionSettings(
-        {true, p.timeout, p.maxStepHeight, p.clearance, p.maxNormalTilt, p.previewTime});
+        {true, p.timeout, p.maxStepHeight, p.clearance, p.minSwingHeight, p.maxSwingHeight, p.footholdShift,
+         p.footholdMargin, p.footholdWeight, p.cornerTolerance, p.consistency, p.consistencyTime, p.consistencyHold});
       motion_manager_->subscribeTerrain(get_node(), parameters_.target.terrainMapTopic, parameters_.target.globalFrame);
+    }
+    if (parameters_.ocs2.gait.autoSwitch.activate) {
+      const auto& a = parameters_.ocs2.gait.autoSwitch;
+      ocs2::humanoid::TerrainGaitSettings settings;
+      settings.enabled = true;
+      settings.steppingGait = a.steppingGait;
+      settings.edgeHeight = a.edgeHeight;
+      settings.releaseEdgeHeight = a.releaseEdgeHeight;
+      settings.edgeBaseline = a.edgeBaseline;
+      settings.maxGap = a.maxGap;
+      settings.lookAhead = a.lookAhead;
+      settings.lookAheadTime = a.lookAheadTime;
+      settings.lookBehind = a.lookBehind;
+      settings.trackHalfWidth = a.trackHalfWidth;
+      settings.minDwellTime = a.minDwellTime;
+      settings.balance = a.balance;
+      settings.lateralVelocity = a.lateralVelocity;
+      settings.roll = a.roll;
+      settings.releaseLateralVelocity = a.releaseLateralVelocity;
+      settings.releaseRoll = a.releaseRoll;
+      settings.releaseTime = a.releaseTime;
+      settings.filterTime = a.filterTime;
+      settings.mapHoldTime = a.mapHoldTime;
+      motion_manager_->setTerrainGaitSettings(settings, parameters_.ocs2.reference.terrainPerception.timeout);
     }
     if (parameters_.ocs2.reference.maxBaseRoll > 0.0 || parameters_.ocs2.reference.maxBasePitch > 0.0) {
       // Roll (x) and pitch (y) in the command frame, turned by commandFrameYaw into the base frame.

@@ -156,3 +156,33 @@ The user requested pushing the current implementation on `feat/terrain_perceptio
 This checkpoint includes local perception, estimated-state terrain references, the 3W/5 cm display crop, direct YAML activation substitution and regression tests.
 Full-course robustness remains unresolved; the latest swing-latching and per-wheel datum changes are built but still await closed-loop retesting.
 Raw recordings, replay archives and build logs remain untracked/ignored and are not part of the commit.
+
+## Gait Supervisor Checkpoint (2026-12-27)
+
+The user's direction: keep the proprioceptive locomotion, and let the plane-segmented map decide when to switch between wheel drive and trot and how high or low to step. Perception therefore sets only the gait (`TerrainGaitSupervisor`) and the swing references (landing height, apex, touchdowns moved off step corners); contact model, costs, commanded velocity and balance stay proprioceptive. The support-region constraint draft found in the working tree (`WbIdTerrainSupportConstraint`) went the other way and was set aside: `stash@{0}`, with a copy in `demo_videos/terrain_perception/codex_support_regions_draft/`.
+
+Changes, each motivated by a logged failure in `demo_videos/terrain_perception/gait_switch/`:
+
+- Supervisor: per-tire track scan, plane-slope residual so ramps are no edge, 2.5/2 cm hysteresis, dwell counted from the last request (gait flip-flops restarted trot), map dropouts held for 1 s. MPC map subscription made reliable: best effort lost about 40% of the 0.5 MB maps.
+- Segmentation tolerance 1.5 to 0.8 cm (replay of `auto_v1` scans: 5.7% of steps were inside one plane, now none). Mapper keeps each cell's top surface and compensates odometry height drift per scan.
+- Swings: landing where the tire circle meets the map, per-tire datum, apex 3 cm over the path maximum (0.06-0.16 m), latched at lift-off; touchdowns on a corner move up to 8 cm, ahead first (`auto_v5` fell after a backward move parked a tire against a riser).
+- Map against proprioception: a stance tire 2.5 cm off the map for 0.1 s means the odometry slid; new swings keep proprioceptive references for 1.5 s and the supervisor asks for steps (`misaligned`). Offline (`map_datum_offline.py`): the offset's 95th percentile is about 1 cm with calm odometry and 4-5 cm while it slides.
+- Balance stepping is off: sideways pushes of 50/80/110 N while driving (`push_y*`, `push_balance.png`) were recovered better in wheel drive (50 N: peak sideways speed 0.35 vs 0.74 m/s; 80 N: wheel drive recovered, trot fell; both fell at 110 N).
+
+Gauntlet results at 0.25 m/s (KF feedback, 200 Hz): every run drives the gentle section in wheel drive at 0.24 m/s and reaches every required step of the hard section in trot. Full course:
+
+| configuration | runs | full course |
+| --- | --- | --- |
+| blind trot, no perception processes (`blind_trot_v1/v2`) | 2 | 2 |
+| blind trot with the perception processes running (`pipeline_trot_v1`) | 1 | 0, fell at x = 22.7 |
+| perceptive, variants since the corner footholds (`auto_v4` to `auto_v12`) | 9 | 2 (`auto_v4`, `auto_v12`); one fall in the hard section (`auto_v10`), the rest in the brutal section |
+
+The perception processes raise the 95th percentile MPC update gap from 6 to 11-14 ms in every run that has them, whether or not the MPC uses the map (`pipeline_trot_v1`, `auto_v11/12_light` without recorders). The simulator process, which also casts the lidar rays and runs the MPC, used 227% CPU with the VM half idle, so the in-process ray casting is the likely cause. This confound has to be removed, or matched in the baseline, before the perception logic can be judged on the brutal section.
+
+Open items:
+
+1. The 57/32 mm riser at x = 17.6 stalls blind and perceptive trot alike for 1-2 s with both tires against its face. The tires spin, the wheel odometry advances at the commanded speed while the base stands still (16-50 cm per stall), and `wheel.slipGate` (0.5 m/s) does not fire at 0.25 m/s. A lower gate is untested and would change the proprioceptive baseline.
+2. Moved touchdowns land within 4-5 cm of the target (75th percentile); a 10x foothold weight (`auto_v8_fw1000`) did not help. A 0.12 m minimum swing height (`auto_v9/v10_min12`) did not help either.
+3. In the rolling trot a stance tire can roll off a drop or into a riser between swings (`auto_v6` fell after the 6 cm drop at x = 22.2); swing references cannot prevent that.
+
+Demo video: `demo_final` (final code, gentle and hard sections, 72 s), RViz above the MuJoCo viewer.

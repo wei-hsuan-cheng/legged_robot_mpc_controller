@@ -56,6 +56,11 @@ class ElevationMappingNode : public rclcpp::Node {
     s.visibilityLength = declare_parameter<double>("visibility.length", s.visibilityLength);
     s.visibilitySkip = declare_parameter<double>("visibility.skip", s.visibilitySkip);
     s.visibilityClearance = declare_parameter<double>("visibility.clearance", s.visibilityClearance);
+    s.driftCompensation = declare_parameter<bool>("drift.enabled", s.driftCompensation);
+    s.driftMinCells = static_cast<int>(declare_parameter<int>("drift.min_cells", s.driftMinCells));
+    s.driftMaxVariance = declare_parameter<double>("drift.max_variance", s.driftMaxVariance);
+    s.driftInlier = declare_parameter<double>("drift.inlier", s.driftInlier);
+    s.driftMaxStep = declare_parameter<double>("drift.max_step", s.driftMaxStep);
     minRange_ = declare_parameter<double>("sensor.min_range", 0.1);
     maxRange_ = declare_parameter<double>("sensor.max_range", 8.0);
     initialize_ = declare_parameter<bool>("initialization.enabled", true);
@@ -165,9 +170,9 @@ class ElevationMappingNode : public rclcpp::Node {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 10000,
                          "scan: %d points in the map (%d on the robot dropped), %d cells (%d fused, %d contradicted, "
-                         "%d set), %d seen through (%d cleared), %d slices, %.1f ms",
+                         "%d set), %d seen through (%d cleared), drift %+.4f m from %d cells, %d slices, %.1f ms",
                          stats.points, robotPoints, stats.cells, stats.fused, stats.rejected, stats.reset,
-                         stats.seenThrough, stats.cleared, slices, ms);
+                         stats.seenThrough, stats.cleared, stats.drift, stats.driftCells, slices, ms);
   }
 
   std::unique_ptr<ElevationMapper> mapper_;

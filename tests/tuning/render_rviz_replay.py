@@ -23,6 +23,7 @@ import os
 import tempfile
 from pathlib import Path
 import re
+import signal
 import struct
 import subprocess
 import time
@@ -192,7 +193,7 @@ def main():
             continue  # the leg links come from the robot_state_publisher started below
         streams.setdefault(key, []).append((stamp, message))
     for topic in messages:
-        if topic.startswith("/performance_visualization/"):
+        if topic.startswith(("/performance_visualization/", "/terrain/")):
             streams[(topic, ())] = messages[topic]
     cursors = {key: -1 for key in streams}
 
@@ -208,7 +209,7 @@ def main():
         helpers.append(subprocess.Popen(
             ["ros2", "run", "robot_state_publisher", "robot_state_publisher", urdf.name, "--ros-args",
              "-p", "use_sim_time:=true", "-p", "publish_frequency:=1000.0"], env=env, stdout=rviz_log,
-            stderr=subprocess.STDOUT))
+            stderr=subprocess.STDOUT, start_new_session=True))
     rviz = subprocess.Popen(["rviz2", "-d", str(args.rviz), "--ros-args", "-p", "use_sim_time:=true"], env=env,
                             stdout=rviz_log, stderr=subprocess.STDOUT)
     try:
@@ -245,8 +246,8 @@ def main():
             if k % 150 == 0:
                 print(f"frame {k}/{frames}  t={t:.2f}", flush=True)
     finally:
-        for helper in helpers:
-            helper.terminate()
+        for helper in helpers:  # `ros2 run` does not pass signals on to the node it starts
+            os.killpg(helper.pid, signal.SIGINT)
         rviz.terminate()
         node.destroy_node()
         rclpy.shutdown()

@@ -8,20 +8,44 @@
 
 using namespace legged_robot_mpc_controller::perception;
 
-TEST(ElevationMapping, HighestReturnThenKalmanFusion) {
+TEST(ElevationMapping, TopSurfaceMeanThenKalmanFusion) {
   MapperSettings settings;
   settings.centerAhead = 0.0;
   ElevationMapper mapper(settings, "odom");
   mapper.follow(Eigen::Vector2d::Zero(), 0.0);
-  const auto first = mapper.addScan({{0.01, 0.01, 0.10}, {0.01, 0.01, 0.11}}, {1e-4, 1e-4}, 1.0);
+  // two noisy returns of one surface: their mean, not the higher one; a return far below (a riser) is not the top
+  const auto first = mapper.addScan({{0.01, 0.01, 0.10}, {0.01, 0.01, 0.11}, {0.01, 0.01, -0.2}}, {1e-4, 1e-4, 1e-4},
+                                    1.0);
   EXPECT_EQ(first.cells, 1);
   EXPECT_EQ(first.reset, 1);
-  EXPECT_NEAR(mapper.map().atPosition("elevation", {0.01, 0.01}), 0.11, 1e-6);
-  const auto second = mapper.addScan({{0.01, 0.01, 0.12}}, {1e-4}, 1.1);
-  EXPECT_EQ(second.fused, 1);
-  EXPECT_NEAR(mapper.map().atPosition("elevation", {0.01, 0.01}), 0.115, 1e-6);
+  EXPECT_NEAR(mapper.map().atPosition("elevation", {0.01, 0.01}), 0.105, 1e-6);
   EXPECT_NEAR(mapper.map().atPosition("variance", {0.01, 0.01}), 5e-5, 1e-8);
+  const auto second = mapper.addScan({{0.01, 0.01, 0.115}}, {5e-5}, 1.1);
+  EXPECT_EQ(second.fused, 1);
+  EXPECT_NEAR(mapper.map().atPosition("elevation", {0.01, 0.01}), 0.11, 1e-6);
+  EXPECT_NEAR(mapper.map().atPosition("variance", {0.01, 0.01}), 2.5e-5, 1e-8);
   EXPECT_EQ(mapper.map().getFrameId(), "odom");
+}
+
+TEST(ElevationMapping, DriftCompensationMovesTheWholeMap) {
+  MapperSettings settings;
+  settings.centerAhead = 0.0;
+  settings.driftCompensation = true;
+  settings.driftMinCells = 3;
+  ElevationMapper mapper(settings);
+  mapper.follow(Eigen::Vector2d::Zero(), 0.0);
+  std::vector<Eigen::Vector3d> ground;
+  for (int i = 0; i < 5; ++i) ground.emplace_back(0.01 + 0.02 * i, 0.01, 0.0);
+  ground.emplace_back(-0.31, 0.01, 0.0);  // a cell the next scan does not see
+  mapper.addScan(ground, std::vector<double>(ground.size(), 1e-4), 1.0);
+  // the odometry frame sank 1 cm: the same ground measures 1 cm higher
+  std::vector<Eigen::Vector3d> raised(ground.begin(), ground.begin() + 5);
+  for (auto& p : raised) p.z() += 0.01;
+  const auto stats = mapper.addScan(raised, std::vector<double>(raised.size(), 1e-4), 1.1);
+  EXPECT_EQ(stats.driftCells, 5);
+  EXPECT_NEAR(stats.drift, 0.01, 1e-6);
+  EXPECT_NEAR(mapper.map().atPosition("elevation", {0.01, 0.01}), 0.01, 1e-6);
+  EXPECT_NEAR(mapper.map().atPosition("elevation", {-0.31, 0.01}), 0.01, 1e-6);  // unseen, moved with the map
 }
 
 TEST(ElevationMapping, ContradictionsEventuallyReplaceOldSurface) {

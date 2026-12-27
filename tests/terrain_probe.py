@@ -23,7 +23,9 @@ class TerrainProbe:
         self.frames = []
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         node.create_subscription(PointCloud2, "/livox/lidar", self.cloud, qos)
-        node.create_subscription(GridMap, "/terrain/elevation_map/filtered", self.map, qos)
+        # reliable like the MPC's subscription: best effort drops many of these large maps
+        node.create_subscription(GridMap, "/terrain/elevation_map/filtered", self.map,
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
 
     def cloud(self, message):
         self.clouds += 1

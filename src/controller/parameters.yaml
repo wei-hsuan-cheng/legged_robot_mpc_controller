@@ -477,13 +477,33 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         maxStartYawRate: {type: double, default_value: 0.2, description: "Largest yaw rate a jump starts from
             [rad/s]; see maxStartSpeed", validation: {gt_eq: [0.0]}}
       terrainPerception:
-        activate: {type: bool, default_value: false, description: "Use timestamped sensed terrain for wheel contact
-            planes and swing clearance; requires groundHeight.useEstimate and wheelContact"}
+        activate: {type: bool, default_value: false, description: "Use the sensed, segmented terrain map for the swing
+            references (landing height, swing height) and the terrain part of ocs2.gait.autoSwitch; contact planes,
+            costs and commands stay proprioceptive. Requires groundHeight.useEstimate and wheelContact"}
         timeout: {type: double, default_value: 0.5, validation: {gt: [0.0]}, description: "Maximum map age [s]"}
-        maxStepHeight: {type: double, default_value: 0.12, validation: {gt: [0.0]}, description: "Largest landing height change [m]"}
-        clearance: {type: double, default_value: 0.025, validation: {gt: [0.0]}, description: "Extra clearance over sensed terrain [m]"}
-        maxNormalTilt: {type: double, default_value: 0.35, validation: {gt: [0.0], lt: [1.0]}, description: "Maximum accepted support tilt [rad]"}
-        previewTime: {type: double, default_value: 0.5, validation: {gt: [0.0]}, description: "Known-terrain command preview [s]"}
+        maxStepHeight: {type: double, default_value: 0.12, validation: {gt: [0.0]}, description: "A sensed landing
+            further than this from the lift-off height keeps the proprioceptive landing [m]"}
+        clearance: {type: double, default_value: 0.03, validation: {gt: [0.0]}, description: "The swing apex clears
+            the highest sensed point of the swing's path by this [m]"}
+        minSwingHeight: {type: double, default_value: 0.06, validation: {gt: [0.0]}, description: "With a sensed
+            swing path, the gait template's swingHeight is replaced by what the path needs, within [min, max] [m]"}
+        maxSwingHeight: {type: double, default_value: 0.16, validation: {gt: [0.0]},
+            description: "See minSwingHeight [m]"}
+        footholdShift: {type: double, default_value: 0.0, validation: {gt_eq: [0.0]}, description: "A predicted
+            touchdown whose tire would rest on a step's corner moves up to this far along the swing's path to flat
+            ground, tracked in xy by the foot cost (needs ocs2.costs.taskSpaceFootCost); 0 keeps every touchdown [m]"}
+        footholdMargin: {type: double, default_value: 0.02, validation: {gt_eq: [0.0]}, description: "Flat ground
+            the moved tire needs before and after its touchdown point [m]"}
+        footholdWeight: {type: double, default_value: 100.0, validation: {gt_eq: [0.0]}, description: "xy tracking
+            weight of a moved touchdown in the foot cost"}
+        cornerTolerance: {type: double, default_value: 0.005, validation: {gt: [0.0]}, description: "A tire rests
+            on a corner when the map under its circle reaches this far above the cell below its center [m]"}
+        consistency: {type: double, default_value: 0.0, validation: {gt_eq: [0.0]}, description: "A stance tire's
+            map ground this far from its proprioceptive ground for consistencyTime means the map slid with the
+            odometry (a tire spinning against a riser): new swings keep the proprioceptive references for
+            consistencyHold and the terrain gait supervisor asks for steps. 0: not checked [m]"}
+        consistencyTime: {type: double, default_value: 0.1, validation: {gt_eq: [0.0]}, description: "[s]"}
+        consistencyHold: {type: double, default_value: 1.5, validation: {gt_eq: [0.0]}, description: "[s]"}
       groundHeight:
         useEstimate: {type: bool, default_value: false, description: "Ground per contact from the estimate instead of
             fixed z=0: each stance contact's FK height (a wheel's tire bottom) is its ground, held through its swing,
@@ -605,6 +625,47 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
               validation: {subset_of<>: [["STANCE", "LF", "RF", "FLY"]]}}
           switchingTimes: {type: double_array, default_value: [], description: "N+1 increasing switching times of the
               template's N modes [s]; the template repeats with period last - first"}
+      autoSwitch:
+        activate: {type: bool, default_value: false, description: "Step instead of following the ladder when the
+            sensed terrain has a height discontinuity on a tire track ahead (needs reference.terrainPerception) or,
+            with balance, the base slides sideways or rolls (TerrainGaitSupervisor); an operator's gait request still
+            overrides it"}
+        steppingGait: {type: string, default_value: "trot", description: "The gait template used for stepping"}
+        edgeHeight: {type: double, default_value: 0.025, description: "A height jump this high on a tire track asks
+            for stepping [m]", validation: {gt: [0.0]}}
+        releaseEdgeHeight: {type: double, default_value: 0.02, description: "Stepping ends once no jump this high is
+            left on the tracks [m]", validation: {gt: [0.0]}}
+        edgeBaseline: {type: double, default_value: 0.08, description: "A jump is the height difference of two cells
+            this far apart along a track; on one fitted plane only the part its slope does not explain [m]",
+            validation: {gt: [0.0]}}
+        maxGap: {type: double, default_value: 0.12, description: "Unknown stretches up to this are bridged; a longer
+            one asks for stepping [m]", validation: {gt: [0.0]}}
+        lookAhead: {type: double, default_value: 0.2, description: "Tracks are scanned this far ahead of the tires
+            plus the command speed times lookAheadTime [m]", validation: {gt_eq: [0.0]}}
+        lookAheadTime: {type: double, default_value: 1.0, description: "See lookAhead; covers the gait splice delay
+            and the first step [s]", validation: {gt_eq: [0.0]}}
+        lookBehind: {type: double, default_value: 0.1, description: "... and this far behind them [m]",
+            validation: {gt_eq: [0.0]}}
+        trackHalfWidth: {type: double, default_value: 0.03, description: "Each track is scanned at the tire's center
+            and this far to either side [m]", validation: {gt_eq: [0.0]}}
+        minDwellTime: {type: double, default_value: 1.0, description: "Least time in the stepping gait, and after
+            the last terrain request [s]", validation: {gt_eq: [0.0]}}
+        balance: {type: bool, default_value: false, description: "Also step when the base slides sideways or rolls
+            in the rolling gait (lateralVelocity, roll), until it is calm (release*)"}
+        lateralVelocity: {type: double, default_value: 0.15, description: "Base lateral speed in the rolling gait
+            that asks for stepping [m/s]", validation: {gt: [0.0]}}
+        roll: {type: double, default_value: 0.12, description: "Base roll in the rolling gait that asks for
+            stepping [rad]", validation: {gt: [0.0]}}
+        releaseLateralVelocity: {type: double, default_value: 0.08, description: "Balance stepping ends once the
+            low-passed lateral speed and roll stayed below these for releaseTime [m/s]", validation: {gt: [0.0]}}
+        releaseRoll: {type: double, default_value: 0.05, description: "See releaseLateralVelocity [rad]",
+            validation: {gt: [0.0]}}
+        releaseTime: {type: double, default_value: 1.0, description: "See releaseLateralVelocity [s]",
+            validation: {gt_eq: [0.0]}}
+        filterTime: {type: double, default_value: 0.5, description: "Time constant of the low-pass filter on lateral
+            speed and roll [s]", validation: {gt: [0.0]}}
+        mapHoldTime: {type: double, default_value: 1.0, description: "A terrain request for stepping outlives a missing
+            or stale map by this; then only the balance part acts [s]", validation: {gt_eq: [0.0]}}
       transitions:
         minDwellTime: {type: double, default_value: 0.2, description: "Minimum time between two gait changes [s]",
             validation: {gt_eq: [0.0]}}

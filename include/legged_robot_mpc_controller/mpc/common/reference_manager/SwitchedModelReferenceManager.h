@@ -30,6 +30,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #pragma once
 
+#include <atomic>
 #include <limits>
 
 #include <ocs2_core/thread_support/BufferedValue.h>
@@ -302,20 +303,15 @@ scalar_t maxOffset = 0.6;
   void setTerrainWalkActive(bool active) { terrainWalkActive_.setBuffer(active); }
   bool isTerrainWalkActive() const { return terrainWalkActive_.get() && terrainFootholdPlannerPtr_ != nullptr; }
   vector3_t getContactNormal(size_t foot, scalar_t time) const {
-    if (perceivedTerrainActive_) return perceivedPlane(foot, time).head<3>();
     return isTerrainWalkActive() ? terrainFootholdPlannerPtr_->getContactNormal(foot, time) : vector3_t(0.0, 0.0, 1.0);
   }
+  /** Sensed terrain for the swing references only (TerrainPerceptionSettings). Thread-safe. */
   void setPerceivedTerrain(std::shared_ptr<const PerceivedTerrain> terrain) { perceivedTerrain_.setBuffer(std::move(terrain)); }
   void setTerrainPerceptionSettings(TerrainPerceptionSettings settings) { terrainPerceptionSettings_ = settings; }
-  scalar_t getContactPlaneOffset(size_t foot, scalar_t time) const {
-    if (perceivedTerrainActive_) return perceivedPlane(foot, time)(3);
-    const scalar_t height = swingTrajectoryPtr_->getZpositionConstraint(foot, time);
-    if (isTerrainWalkActive()) {
-      const auto point = terrainFootholdPlannerPtr_->getPlannedFootPosition(foot, time);
-      return getContactNormal(foot, time).dot(point);
-    }
-    return height;
-  }
+  /** False while the sensed map disagrees with proprioception under the stance tires (consistency). Thread-safe. */
+  bool perceivedTerrainTrusted(scalar_t time) const { return time >= distrustUntil_.load(); }
+  /** The contact points (wheel centers on wheeled robots) at a state, by forward kinematics. Solver thread. */
+  feet_array_t<vector3_t> computeFeetPositions(const vector_t& initState);
 
   /**
    * Unified swing-foot foothold reference used by the task-space foot cost:
@@ -364,14 +360,20 @@ scalar_t maxOffset = 0.6;
   scalar_t contactGroundOffset_{0.0};
   BufferedValue<std::shared_ptr<const PerceivedTerrain>> perceivedTerrain_{nullptr};
   TerrainPerceptionSettings terrainPerceptionSettings_;
-  bool perceivedTerrainActive_{false};
-  scalar_array_t perceivedPlaneTimes_;
-  feet_array_t<std::vector<vector4_t>> perceivedPlanes_;
   struct PerceivedSwing {
     scalar_t start{-1e30}, liftOff{0.0}, landing{0.0}, height{-1.0};
+    vector2_t foothold{vector2_t::Zero()};
+    bool moved{false};
   };
   feet_array_t<PerceivedSwing> perceivedSwings_{};
-  vector4_t perceivedPlane(size_t foot, scalar_t time) const;
+  scalar_t inconsistentSince_{std::numeric_limits<scalar_t>::quiet_NaN()};
+  std::atomic<scalar_t> distrustUntil_{-1e30};
+  //! Swings whose touchdown the map moved off a corner: their xy target from lift-off to touchdown.
+  struct PerceivedFoothold {
+    scalar_t start, end;
+    vector3_t position;
+  };
+  feet_array_t<std::vector<PerceivedFoothold>> perceivedFootholds_{};
   void applyPerceivedTerrain(scalar_t initTime, scalar_t finalTime, const vector_t& initState,
                             const ModeSchedule& schedule, TargetTrajectories& targets,
                             feet_array_t<scalar_array_t>& liftOff, feet_array_t<scalar_array_t>& touchDown,
@@ -393,7 +395,6 @@ scalar_t maxOffset = 0.6;
   BufferedValue<bool> terrainWalkActive_{false};
 
   /// Measured feet (contact frame) world positions from FK of the current state.
-  feet_array_t<vector3_t> computeFeetPositions(const vector_t& initState);
 
   /// Recompute the capture-point footholds from the current state. Solver thread
   /// only, called from modifyReferences() before the solve reads them.

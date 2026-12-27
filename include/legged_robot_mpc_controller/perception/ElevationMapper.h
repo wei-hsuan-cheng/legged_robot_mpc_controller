@@ -18,6 +18,10 @@ namespace legged_robot_mpc_controller::perception {
 /// riser that the range noise moved toward the sensor, is cleared at once. The layer "count" holds the scans that
 /// measured each cell since it was last set: the map's processing takes a cell that few scans saw (a point the noise
 /// moved into a shadow, where nothing contradicts it) as unknown.
+/// Drift compensation (elevation_mapping_cupy's, Miki et al. 2022): the map frame's height drifts against the ground
+/// when it comes from odometry (a wheel KF does not observe its height on a ramp). Each scan's median height
+/// difference to the map's confident cells moves the whole map, so the cells the sensor no longer sees (under and
+/// behind the robot) stay consistent with the ones it measures now.
 struct MapperSettings {
   double lengthX = 5.6;               // map size along the world x ... [m]
   double lengthY = 2.4;               // ... and y [m]
@@ -33,6 +37,11 @@ struct MapperSettings {
   double visibilityLength = 0.3;      // the visibility cleanup checks the cells this far before a point (0: off) ...
   double visibilitySkip = 2.5;        // ... but not those within this many range-noise std of it [m, std]
   double visibilityClearance = 0.02;  // a ray this far below a cell's height (or 3 std, if more) sees through it [m]
+  bool driftCompensation = false;     // move the map by each scan's median height difference ...
+  int driftMinCells = 100;            // ... measured on at least this many cells ...
+  double driftMaxVariance = 4e-4;     // ... whose variance is at most this [m^2] ...
+  double driftInlier = 0.05;          // ... and whose difference is within this (edges and new objects excluded) [m]
+  double driftMaxStep = 0.03;         // the most the map moves per scan [m]
 };
 
 class ElevationMapper {
@@ -45,6 +54,8 @@ class ElevationMapper {
     int reset = 0;        // cells set from scratch (unknown, or past the max variance)
     int seenThrough = 0;  // cells that rays passed below (multi-height noise per ray)
     int cleared = 0;      // of those, cells past the max variance: unknown again
+    int driftCells = 0;   // cells that measured the drift
+    double drift = 0.0;   // the map's height shift by drift compensation [m]
   };
 
   static constexpr float kSeedCount = 100.0f;  // the count of the start-up patch's cells: trusted
@@ -73,6 +84,7 @@ class ElevationMapper {
  private:
   void visibilityCleanup(const std::vector<Eigen::Vector3d>& points, const std::vector<Eigen::Vector3d>& origins,
                          ScanStats& stats);
+  void compensateDrift(const std::vector<float>& best, const std::vector<int>& touched, ScanStats& stats);
 
   MapperSettings settings_;
   grid_map::GridMap map_;
