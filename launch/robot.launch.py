@@ -179,11 +179,19 @@ def generate_launch_description():
                         "qfrc_applied: unclamped direct generalized-force bypass.",
         ),
         DeclareLaunchArgument(
-            "enable_lidar",
+            "lidar_odometry",
             default_value="false",
+            description="Pineapple: fuse Mid-360 position fixes into the linear KF (kino + IMU + LiDAR); false: kino + "
+                        "IMU only.",),
+        DeclareLaunchArgument(
+            "enable_lidar",
+            default_value=LaunchConfiguration("lidar_odometry"),
             description="Simulate the Livox Mid-360 (PointCloud2 on /livox/lidar). "
                         "Needs mujoco_ros2_control built with lidar support.",
         ),
+        DeclareLaunchArgument("lidar_color", default_value="height",
+                              choices=["height", "elevation", "time", "line"],
+                              description="MuJoCo lidar overlay colors; L toggles the overlay."),
         DeclareLaunchArgument("initial_pose_file", default_value=initial_pose_default),
         DeclareLaunchArgument(
             "spawn_mpc_controller",
@@ -278,6 +286,10 @@ def generate_launch_description():
         if robot_name.perform(context) == "h2" and LaunchConfiguration("enable_lidar").perform(context).lower() == "true":
             raise ValueError("The official H2 model does not include the G1 Mid-360 lidar.")
         reference = config[controller]["ros__parameters"]["ocs2"]["reference"]
+        if LaunchConfiguration("lidar_odometry").perform(context).lower() == "true" and (
+                LaunchConfiguration("floating_base_estimator").perform(context) != "humanoid_linear_kf" or
+                LaunchConfiguration("enable_lidar").perform(context).lower() != "true"):
+            raise ValueError("lidar_odometry requires the humanoid_linear_kf estimator and enable_lidar.")
         target = config[controller]["ros__parameters"].get("target", {})
         height_override = LaunchConfiguration("ref_base_height").perform(context)
         height = float(height_override or reference["defaultBaseHeight"])
@@ -333,6 +345,7 @@ def generate_launch_description():
             LaunchConfiguration("controllers_params_file"),
             mpc_params_file,
             {"mujoco_model_path": mujoco_model_path},
+            {"viewer_overlay.lidar_color": LaunchConfiguration("lidar_color")},
             {"mujoco_headless": ParameterValue(LaunchConfiguration("mujoco_headless"), value_type=bool)},
             {
                 "mujoco_wait_to_start": ParameterValue(

@@ -51,6 +51,12 @@ humanoid_linear_kf:
         # The ground under a rolling tire changes over tiles and edges: loose enough for the IMU to tell base motion
         # from a bump.
         groundProcessNoise: 0.003
+    # Kino + IMU + LiDAR with lidar_odometry:=true: Mid-360 scans matched against
+    # a local map of earlier scans give the KF linear position rows in the directions they constrain (degeneracy-aware).
+    lidar:
+      enable: $(var lidar_odometry)
+      selfFilterMin: [-0.35, -0.34, -0.45]
+      selfFilterMax: [0.35, 0.34, 0.35]
     readiness:
       minSeconds: 1.0
       rollPitchStdDevMax: 0.10

@@ -148,7 +148,8 @@ ros2_control_command_interface:=effort_pd | effort | position  # position: G1 an
 mujoco_effort_command_mode:=actuator | qfrc_applied  # qfrc_applied bypasses actuator force limits
 gt_enabled:=true | false                    # ground-truth base odometry for visualization and logging
 gt_body_frame:=<body>                       # pelvis (G1, H2), base (Upkie), base_link (Pineapple)
-enable_lidar:=false | true                  # simulated Livox Mid-360 on /livox/lidar (G1 only)
+enable_lidar:=false | true                  # simulated Livox Mid-360 on /livox/lidar (G1, Pineapple)
+lidar_odometry:=false | true                # Pineapple: LiDAR position rows in the linear KF; sets enable_lidar
 model_error_file:=<name or path>            # plant modeling error YAML, e.g. template.yaml in config/model_error/
 model_error_seed:=-1                        # >= 0 overrides the file's seed
 model_error_report:=<path>                  # JSON of the realized errors
