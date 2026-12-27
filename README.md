@@ -156,7 +156,7 @@ model_error_report:=<path>                  # JSON of the realized errors
 
 # Visualization
 rviz:=true | false
-rviz_config:=config/rviz/humanoid.rviz
+rviz_config:=config/rviz/humanoid.rviz      # config/rviz/pineapple.rviz for Pineapple
 ```
 
 The model-error arguments perturb only the simulated plant (inertia, friction, ground patches, delays); see the [robustness study](./docs/mpc_robustness.md).

@@ -523,7 +523,10 @@ def generate_launch_description():
     def resolve_rviz_config(context):
         # The Orbit views in the RViz config target 'pelvis' (G1's base); follow this robot's base body instead.
         # The rewritten copy lives in /tmp, so RViz's "Save Config" writes there: edit the source to keep a change.
+        # Pineapple's config starts at the MuJoCo viewer's start camera (background_night_pineapple.xml).
         source = LaunchConfiguration("rviz_config").perform(context)
+        if source == rviz_default and LaunchConfiguration("robot_name").perform(context).startswith("pineapple"):
+            source = os.path.join(mpc_share_dir, "config", "rviz", "pineapple.rviz")
         base = LaunchConfiguration("gt_body_frame").perform(context)
         with open(source) as file:
             text = file.read()

@@ -4,5 +4,6 @@
   <include file="../backgrounds/background_night_pineapple.xml" />
   <custom>
     <text name="viewer_camera.mode" data="track" />
+    <numeric name="viewer_camera.track_distance" data="4.4" />
   </custom>
 </mujoco>
