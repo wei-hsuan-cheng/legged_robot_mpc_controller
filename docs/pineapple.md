@@ -7,19 +7,20 @@ Model provenance and MJCF changes: [MODEL_SOURCE.md](../description/urdf/robots/
 
 | Launch name | Model | Mass | Actuators / MPC joints |
 | --- | --- | --- | --- |
-| `pineapple` | Chassis and legs, no arm links or inertias | 10.92 kg | 8 / 8 |
+| `pineapple` | Chassis and legs with Mid-360, no arm links or inertias | 11.185 kg | 8 / 8 |
 | `pineapple_manipulator` | Original Pineapple, with the six-joint arm stowed | 14.919995 kg | 14 / 8 |
 
 The MPC already locked the arm joints in the original robot, so both optimizations still have 28 states and 34 inputs.
 Removing the arm changes the physical mass and CoM, not the number of optimized leg/wheel joints.
 Both variants start with the original numeric settings: costs, constraints, gains, solver, gait, command bounds and posture values.
 The arm-free MPC and estimator use their matching arm-free URDF, not the old arm-equipped dynamics.
-Its `paths.libFolder` adds `chassis_only` to avoid loading the previously cached arm-equipped dynamics under the old `pineapple` name.
+Its `paths.libFolder` adds `chassis_only_mid360` to avoid loading either the arm-equipped or pre-lidar dynamics under the old `pineapple` name.
 
 The arm-free variant has its own optimized stand-up, reversed sit-down, feedforward and LQR gains in `config/pineapple/stand_up_trajectory.yaml`.
 Its accepted full-state seed is `config/pineapple/stand_up_seed.json`; neither asset is shared with the manipulator.
 The height/posture reference and all locomotion MPC tuning remain at the old values; the posture table was not rebalanced for the lighter robot.
 The original manipulator trajectory remains unchanged.
+The arm-free stand-up still uses its pre-lidar trajectory.
 
 ### Shared MuJoCo Modules
 

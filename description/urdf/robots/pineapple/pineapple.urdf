@@ -429,6 +429,54 @@
     <axis xyz="0 1 0" />
     <limit effort="11" velocity="60" lower="-10000" upper="10000" />
   </joint>
+  <link name="mid360_link">
+    <inertial>
+      <origin xyz="0 0 -0.02" rpy="0 0 0" />
+      <mass value="0.265" />
+      <inertia ixx="0.00014" ixy="0" ixz="0" iyy="0.00014" iyz="0" izz="0.00018" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://legged_robot_mpc_controller/description/meshes/robots/pineapple/../mid360/housing.stl" />
+      </geometry>
+      <material name="mid360_link_material">
+        <color rgba="0.23 0.25 0.28 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://legged_robot_mpc_controller/description/meshes/robots/pineapple/../mid360/ring.stl" />
+      </geometry>
+      <material name="mid360_link_material">
+        <color rgba="0.65 0.66 0.68 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://legged_robot_mpc_controller/description/meshes/robots/pineapple/../mid360/window.stl" />
+      </geometry>
+      <material name="mid360_link_material">
+        <color rgba="0.12 0.18 0.21 0.8" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://legged_robot_mpc_controller/description/meshes/robots/pineapple/../mid360/connector.stl" />
+      </geometry>
+      <material name="mid360_link_material">
+        <color rgba="0.13 0.13 0.13 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="mid360_link_joint" type="fixed">
+    <origin xyz="0.14 0 0.25" rpy="3.14159265 0.174532925 0" />
+    <parent link="base_link" />
+    <child link="mid360_link" />
+  </joint>
   <link name="imu" />
   <joint name="imu_joint" type="fixed">
     <origin xyz="0 0 0" rpy="0 0 0" />

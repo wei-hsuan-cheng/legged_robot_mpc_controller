@@ -75,7 +75,7 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
     paths:
       urdfFile: $(var urdf_file)
       # New namespace: never load the old arm-equipped model cached under auto_generated/pineapple.
-      libFolder: $(var lib_folder)/chassis_only
+      libFolder: $(var lib_folder)/chassis_only_mid360
       # Wheel radius, half width, tire centre and axle: the shared geometry file, also read by the estimator. It
       # supplies ocs2.constraints.wheelContact.radius/axleAxis and ocs2.model.contactGeometry.frameTranslation, and
       # the controller refuses a posture table generated for other geometry.

@@ -11,6 +11,7 @@
   <worldbody>
     <body name="base_link" pos="0 0 0.5" childclass="pinappleV3">
       <include file="../../common/pineapple/body.xml" />
+      <include file="../../common/pineapple/mid360.xml" />
     </body>
   </worldbody>
   <actuator>

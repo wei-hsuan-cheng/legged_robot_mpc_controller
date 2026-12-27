@@ -8,7 +8,7 @@
   <xacro:arg name="effort_pd_kp" default="0.0"/>
   <xacro:arg name="effort_pd_kd" default="0.0"/>
   <xacro:arg name="mujoco_effort_command_mode" default="actuator"/>
-  <!-- Accepted for launch compatibility; Pineapple has no lidar. -->
+  <!-- MuJoCo ray-cast Mid-360; the fixed mount is part of the robot model. -->
   <xacro:arg name="use_lidar" default="false"/>
   <xacro:arg name="robot_urdf_file" default="$(find legged_robot_mpc_controller)/description/urdf/robots/pineapple/pineapple.urdf"/>
 
@@ -127,6 +127,32 @@
       </sensor>
       <xacro:wheel_contact_sensor name="left_wheel_contact" body="wheel_l"/>
       <xacro:wheel_contact_sensor name="right_wheel_contact" body="wheel_r"/>
+      <xacro:if value="$(arg use_lidar)">
+        <sensor name="mid360_lidar">
+          <param name="mujoco_site_name">mid360</param>
+          <param name="scan_pattern">mid360</param>
+          <param name="frame_id">mid360_link</param>
+          <param name="topic">/livox/lidar</param>
+          <param name="frame_rate">10.0</param>
+          <param name="points_per_frame">20000</param>
+          <param name="min_range">0.1</param>
+          <param name="max_range">40.0</param>
+          <param name="range_noise_stddev">0.02</param>
+          <param name="filter_robot_hits">false</param>
+          <!-- Viewer only: nominal tire-to-tire width W=2*0.2269+0.035=0.4888 m.
+               The heading-aligned square has side L=3W=1.4664 m; 5 cm voxels.
+               Full-resolution perception scans are unchanged. L toggles returns; Shift+L changes color. -->
+          <param name="viewer_crop_body">base_link</param>
+          <param name="viewer_crop_boxes">-0.7332 -0.7332 -1.0 0.7332 0.7332 1.0</param>
+          <param name="viewer_voxel">0.05</param>
+          <param name="viewer_max_points">4000</param>
+          <param name="viewer_point_radius">0.008</param>
+          <state_interface name="frame_count"/>
+          <state_interface name="stamp"/>
+          <state_interface name="num_points"/>
+          <state_interface name="min_range"/>
+        </sensor>
+      </xacro:if>
     </xacro:if>
 
     <!-- Legs and wheels (the MPC joints), effort limits from the MJCF actuators. -->

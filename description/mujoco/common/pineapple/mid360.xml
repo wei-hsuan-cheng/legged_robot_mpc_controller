@@ -1,0 +1,12 @@
+<mujoco model="pineapple_mid360">
+  <!-- Livox point-cloud frame: z through the dome, +x away from the connector.
+       Upside-down, top-mounted for downward terrain coverage. -->
+  <body name="mid360_link" pos="0.14 0 0.25" quat="0 0.996194698091746 0 -0.0871557427476582">
+    <inertial pos="0 0 -0.02" mass="0.265" diaginertia="0.00014 0.00014 0.00018" />
+    <site name="mid360" size="0.003" rgba="0.2 0.8 0.9 1" />
+    <geom mesh="pineapple_mid360_housing" type="mesh" class="visual" rgba="0.23 0.25 0.28 1" />
+    <geom mesh="pineapple_mid360_ring" type="mesh" class="visual" rgba="0.65 0.66 0.68 1" />
+    <geom mesh="pineapple_mid360_window" type="mesh" class="visual" rgba="0.12 0.18 0.21 0.8" />
+    <geom mesh="pineapple_mid360_connector" type="mesh" class="visual" rgba="0.13 0.13 0.13 1" />
+  </body>
+</mujoco>

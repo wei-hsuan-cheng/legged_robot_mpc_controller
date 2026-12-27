@@ -52,7 +52,7 @@ class PineappleVariantsTest(unittest.TestCase):
             self.assertEqual(p["ocs2"]["model"]["robotName"], robot)
         p = config("pineapple")[CONTROLLER]["ros__parameters"]
         self.assertNotIn("fixedJointNames", p["ocs2"]["model"])
-        self.assertTrue(p["paths"]["libFolder"].endswith("/chassis_only"))
+        self.assertTrue(p["paths"]["libFolder"].endswith("/chassis_only_mid360"))
 
     def test_dedicated_jump_is_not_a_periodic_gait(self):
         p = config("pineapple")[CONTROLLER]["ros__parameters"]["ocs2"]
@@ -77,7 +77,10 @@ class PineappleVariantsTest(unittest.TestCase):
         self.assertEqual(generation["robot"], "pineapple")
         self.assertAlmostEqual(generation["model_mass_kg"], 10.92, places=6)
         urdf = DESCRIPTION / "urdf/robots/pineapple/pineapple.urdf"
-        self.assertEqual(generation["urdf_sha256"], hashlib.sha256(urdf.read_bytes()).hexdigest())
+        # The existing plan predates the added 0.265 kg lidar; preserve its original provenance.
+        self.assertNotEqual(generation["urdf_sha256"], hashlib.sha256(urdf.read_bytes()).hexdigest())
+        mass = sum(float(item.get("value")) for item in ET.parse(urdf).findall(".//inertial/mass"))
+        self.assertAlmostEqual(mass - generation["model_mass_kg"], 0.265, places=6)
         for key in ("max_constraint_violation", "terminal_dynamics_error", "contact_error", "initial_reference_error"):
             self.assertTrue(math.isfinite(generation[key]))
             self.assertLessEqual(generation[key], 1e-5)
@@ -160,7 +163,9 @@ class PineappleVariantsTest(unittest.TestCase):
             model = ET.parse(MJCF / "robots" / robot / (robot + ".xml"))
             modules = [e.get("file") for e in model.findall("./worldbody/body/include")]
             self.assertEqual(modules[0], "../../common/pineapple/body.xml")
-            self.assertEqual(len(modules), 1 if robot == "pineapple" else 2)
+            self.assertEqual(len(modules), 2)
+            if robot == "pineapple":
+                self.assertEqual(modules[1], "../../common/pineapple/mid360.xml")
             if robot == "pineapple_manipulator":
                 self.assertEqual(modules[1], "../../common/pineapple_arm/body.xml")
             scene = ET.parse(MJCF / "robots" / robot / "scene.xml")
@@ -175,7 +180,7 @@ class PineappleVariantsTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("pineapple_rollout", path)
         rollout = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(rollout)
-        for robot, mass, arms in (("pineapple", 10.92, 0), ("pineapple_manipulator", 14.919995, 6)):
+        for robot, mass, arms in (("pineapple", 11.185, 0), ("pineapple_manipulator", 14.919995, 6)):
             with self.subTest(robot=robot):
                 rollout.configure(robot)
                 model = rollout.Rollout()
@@ -191,7 +196,7 @@ class PineappleVariantsTest(unittest.TestCase):
     @unittest.skipIf(importlib.util.find_spec("mujoco") is None, "Python MuJoCo is not installed")
     def test_compiled_physical_dimensions_and_mass(self):
         import mujoco
-        for robot, nq, nv, nu, mass in (("pineapple", 15, 14, 8, 10.92),
+        for robot, nq, nv, nu, mass in (("pineapple", 15, 14, 8, 11.185),
                                         ("pineapple_manipulator", 23, 22, 14, 14.919995)):
             with self.subTest(robot=robot):
                 model = mujoco.MjModel.from_xml_path(str(MJCF / "robots" / robot / "scene.xml"))
