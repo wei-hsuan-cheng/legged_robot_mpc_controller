@@ -73,6 +73,21 @@ And its force variance $v_f = 10^{-3}$ N$^2$ pins every contact mode to the quas
 
 ![V3, mode probabilities](assets/contact_force_imm_v3_modes.png)
 
+### Main Workspace
+
+The same trot with only `/root/ocs2_ros2_ws` sourced and no `--set-estimator`, so the noises come from [ros2_controllers.yaml](../../config/pineapple/ros2_controllers.yaml): the shipped launch reproduces V3 within run-to-run variation ([statistics](assets/contact_force_imm_ws_confirm.json)).
+
+| | V3 | Main workspace |
+| --- | --- | --- |
+| contact flag right, per tick [%] | 98.3 | 98.5 |
+| gait schedule right, per tick [%] | 96.7 | 96.9 |
+| air recognized in the air [%] | 96.3 | 96.8 |
+| median error in contact, forward / lateral / vertical [N] | 0.8 / 2.7 / 1.3 | 0.8 / 2.7 / 1.3 |
+| RMSE in contact, forward / lateral / vertical [N] | 4.0 / 6.9 / 15.2 | 3.8 / 6.8 / 15.1 |
+| lift-off delay, p90 [ms] | 3.0 | 1.2 |
+| stance called collision [%] | 2.9 | 2.7 |
+| mean NIS (7 dims) | 7.4 | 7.1 |
+
 
 ## Open Items
 

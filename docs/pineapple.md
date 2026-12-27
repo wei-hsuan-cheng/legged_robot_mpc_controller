@@ -385,6 +385,21 @@ The linear KF also estimates each wheel's contact force and contact mode (swing,
 Its outputs are the estimator's `contact_force.*` state interfaces.
 The wheel contact sensors report the force on each wheel in world axes, so `tests/wb_id_walk_test.py --record-contact-forces` records both side by side every tick, and `tests/contact_force_report.py` compares them.
 Pineapple's noise values come from that comparison on the gauntlet, not from the paper: [results](results/contact_force_imm.md).
+It runs whenever Pineapple uses the linear KF (the default); the estimator's start-up line then ends with `contact force IMM on`.
+To watch it, spawn the declared `contact_force_broadcaster` with its parameters from the same file:
+
+```bash
+P=$(ros2 pkg prefix legged_robot_mpc_controller)/share/legged_robot_mpc_controller/config/pineapple/ros2_controllers.yaml
+python3 -c "import yaml,sys; c=yaml.safe_load(open(sys.argv[1])); yaml.safe_dump({'contact_force_broadcaster': c['contact_force_broadcaster']}, open('/tmp/cfb.yaml','w'))" $P
+ros2 run controller_manager spawner contact_force_broadcaster -c /controller_manager -p /tmp/cfb.yaml
+ros2 topic echo /contact_force_broadcaster/names --once  # the order of the values
+ros2 topic echo /contact_force_broadcaster/values
+```
+
+It publishes `control_msgs/msg/Float64Values` on `/contact_force_broadcaster/values` every control tick (1 kHz), and the interface name of each value as `control_msgs/msg/Keys` on `/contact_force_broadcaster/names`.
+Per wheel the values are MuJoCo's contact sensor (force and torque in world axes, normal force, contact flag above 2 N), then the IMM's force on the wheel at the tire's lowest point in world axes, its standard deviation, the quasi-static force, the contact point (world axes, from the base origin), the swing / stance / collision probabilities and the NIS; the gait schedule's stance flags come last.
+The estimator also exports `contact_force.<side>.contact` and `contact_force.<side>.collision` (probabilities above 0.5), which the list leaves out.
+On hardware, remove the `*_wheel_contact/*` names: they exist only in MuJoCo, and the broadcaster does not activate with a missing interface.
 
 ### Stacked gauntlet demo
 
