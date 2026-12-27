@@ -397,6 +397,9 @@ ros2 topic echo /contact_force_broadcaster/values
 ```
 
 It publishes `control_msgs/msg/Float64Values` on `/contact_force_broadcaster/values` every control tick (1 kHz), and the interface name of each value as `control_msgs/msg/Keys` on `/contact_force_broadcaster/names`.
+For a lower rate, add `--controller-ros-args="-p update_rate:=100"` to the spawner (the `=` is needed, or the spawner reads `-p` as its own option), or a second `-p` file with `update_rate`; pick a divisor of the controller manager's 1 kHz (measured: 998, 100.0 and 50.0 Hz for none, 100 and 50).
+`ros2 run controller_manager unspawner contact_force_broadcaster` removes it; the estimator and the MPC keep running either way.
+At 1 kHz, `ros2 topic echo` (a Python process printing every message) costs more than the broadcaster; use `--once` or a lower rate to look, and `ros2 bag record` to keep the data.
 Per wheel the values are MuJoCo's contact sensor (force and torque in world axes, normal force, contact flag above 2 N), then the IMM's force on the wheel at the tire's lowest point in world axes, its standard deviation, the quasi-static force, the contact point (world axes, from the base origin), the swing / stance / collision probabilities and the NIS; the gait schedule's stance flags come last.
 The estimator also exports `contact_force.<side>.contact` and `contact_force.<side>.collision` (probabilities above 0.5), which the list leaves out.
 On hardware, remove the `*_wheel_contact/*` names: they exist only in MuJoCo, and the broadcaster does not activate with a missing interface.
