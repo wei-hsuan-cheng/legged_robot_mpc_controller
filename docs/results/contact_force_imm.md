@@ -1,7 +1,7 @@
 # Pineapple Contact Force IMM vs MuJoCo's Contact Wrench
 
-Simulation result on `feat/contact_force_imm` (this repo, from `jazzy`) with `legged_robot_state_estimator` on `feat/contact_force_imm`, 2026-12-28.
-It measures the estimator's contact force IMM ([derivation](https://github.com/wei-hsuan-cheng/legged_robot_state_estimator/blob/feat/contact_force_imm/docs/math/03_contact_force_imm.md)), the per-leg swing / stance / collision filter of [Zhou et al., arXiv 2504.17201](https://arxiv.org/abs/2504.17201) adapted to Pineapple's two wheel-legs, against the net contact wrench MuJoCo applies to each wheel.
+Simulation result on `feat/contact_force_imm` in this repo (from `jazzy`) and in `legged_robot_state_estimator` (from `main`), 2026-12-28, since merged into this repo's `jazzy` and the estimator's `main`.
+It measures the estimator's contact force IMM ([derivation](https://github.com/wei-hsuan-cheng/legged_robot_state_estimator/blob/main/docs/math/03_contact_force_imm.md)), the per-leg swing / stance / collision filter of [Zhou et al., arXiv 2504.17201](https://arxiv.org/abs/2504.17201) adapted to Pineapple's two wheel-legs, against the net contact wrench MuJoCo applies to each wheel.
 The question: with the paper's noise values (its Table I), does the IMM recover each wheel's force and contact mode, and if not, which noise is wrong?
 
 
