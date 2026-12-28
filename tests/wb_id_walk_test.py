@@ -24,7 +24,7 @@ from nav_msgs.msg import Odometry
 from sensor_msgs.msg import JointState
 from ocs2_msgs.msg import WalkingVelocityCommand, MpcTargets, MpcTargetTrajectories, MpcState, MpcInput
 import yaml
-from ament_index_python.packages import get_package_prefix
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from mujoco_scene import write_scene
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "launch"))
@@ -164,6 +164,26 @@ def position_hold_speed(pose, hold, origin, frame_yaw, gain=2.0, max_speed=0.3):
     return max(-max_speed, min(max_speed, gain * error))
 
 
+def override(params, schema, entries, parser):
+    """Applies KEY=JSON entries (dotted keys) to a controller's parameters; a key absent from the YAML must be
+    declared in the controller's parameter schema."""
+    for entry in entries:
+        key, value = entry.split("=", 1)
+        parent, declared = params, schema
+        parts = key.split(".")
+        for part in parts:
+            declared = declared.get(part) if isinstance(declared, dict) else None
+        if not (isinstance(declared, dict) and "type" in declared):
+            declared = None
+        for part in parts[:-1]:
+            if part not in parent and declared is not None:
+                parent[part] = {}
+            parent = parent[part]
+        if parts[-1] not in parent and declared is None:
+            parser.error(f"Unknown parameter: {key}")
+        parent[parts[-1]] = json.loads(value)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--axis", choices=["vx", "vy", "yaw"], default="vx")
@@ -197,6 +217,10 @@ def main():
                         "nominal plant")
     parser.add_argument("--record-joints", action="store_true", help="Save latest joint sample with each base pose for collision analysis and render replay")
     parser.add_argument("--record-tracking", action="store_true", help="Enable 100 Hz controller tracking and record policy modes, planned wrenches and foot motion")
+    parser.add_argument("--record-contact-forces", action="store_true",
+                        help="At takeover spawn the YAML's contact_force_broadcaster and record its values every tick "
+                             "(<prefix>_contact_forces.csv): the estimator's contact force IMM and the simulator's "
+                             "contact-wrench sensors")
     parser.add_argument("--arm-target", type=json.loads, help="Optional JSON array for all shoulder/elbow positions, in robot.jointNames order")
     parser.add_argument("--arm-target-delay", type=float, default=2.0, help="Apply the arm target after MPC takeover [simulation s]")
     parser.add_argument("--launch-prefix", help="Optional debugger prefix for the MuJoCo process only")
@@ -212,6 +236,8 @@ def main():
     parser.add_argument("--prefix", default="/tmp/wb_id_walk")
     parser.add_argument("--config", type=Path, help="Controller YAML (default: config/<robot-name>/ros2_controllers.yaml)")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=JSON", help="Override a dotted controller parameter in a temporary YAML")
+    parser.add_argument("--set-estimator", action="append", default=[], metavar="KEY=JSON",
+                        help="Override a dotted parameter of the --estimator controller in the temporary YAML")
     parser.add_argument("--launch-arg", action="append", default=[], metavar="NAME:=VALUE",
                         help="Extra robot.launch.py argument, e.g. initial_pose_file:=/abs/my_pose.yaml")
     args = parser.parse_args()
@@ -239,27 +265,27 @@ def main():
             parser.error("arm-target-delay must be finite and nonnegative")
     if args.record_tracking:
         params["diagnostics"]["trackingRate"] = 100.0
+    broadcaster = "contact_force_broadcaster"
+    if args.record_contact_forces:
+        declared = config.get("controller_manager", {}).get("ros__parameters", {}).get(broadcaster, {})
+        if broadcaster not in config or "type" not in declared:
+            parser.error(f"record-contact-forces needs {broadcaster} declared under controller_manager and its "
+                         "parameters in the controller YAML")
+        if args.source != "state_estimator" and not args.log_estimator:
+            parser.error("record-contact-forces needs the estimator running (--source state_estimator or --log-estimator)")
     # Automated locomotion trials explicitly opt into standing up; interactive Upkie/Pineapple wait for the operator.
     if args.robot_name in ("upkie", "pineapple", "pineapple_manipulator"):
         params["bringUp"]["autoStart"] = True
     # A key absent from the robot YAML is accepted when the controller declares it (its parameter schema).
     schema = yaml.safe_load((Path(__file__).resolve().parents[1] / "src/controller/parameters.yaml").read_text())
-    schema = schema["humanoid_whole_body_inverse_dynamics_mpc_controller"]
-    for entry in args.set:
-        key, value = entry.split("=", 1)
-        parent, declared = params, schema
-        parts = key.split(".")
-        for part in parts:
-            declared = declared.get(part) if isinstance(declared, dict) else None
-        if not (isinstance(declared, dict) and "type" in declared):
-            declared = None
-        for part in parts[:-1]:
-            if part not in parent and declared is not None:
-                parent[part] = {}
-            parent = parent[part]
-        if parts[-1] not in parent and declared is None:
-            parser.error(f"Unknown parameter: {key}")
-        parent[parts[-1]] = json.loads(value)
+    override(params, schema["humanoid_whole_body_inverse_dynamics_mpc_controller"], args.set, parser)
+    if args.set_estimator:
+        if args.estimator not in config:
+            parser.error(f"set-estimator: no {args.estimator} block in the controller YAML")
+        estimator_schema = Path(get_package_share_directory("legged_robot_state_estimator")) / "config" / \
+            f"{args.estimator}_parameter.yaml"
+        override(config[args.estimator]["ros__parameters"],
+                 yaml.safe_load(estimator_schema.read_text())[args.estimator], args.set_estimator, parser)
     args.height = float(params["ocs2"]["reference"]["defaultBaseHeight"]) if args.height is None else args.height
     previous_time = -1.0
     for point in args.height_sequence:
@@ -332,6 +358,8 @@ def main():
     process = None
     probe = None
     sender = None
+    recorder = None
+    spawner = None
     rclpy.init()
     log_path = Path(str(prefix) + ".log")
     package_prefix = Path(get_package_prefix("legged_robot_mpc_controller"))
@@ -403,6 +431,22 @@ def main():
                         continue
                     start = probe.gt[0]
                     result["takeover_time"] = start
+                    if args.record_contact_forces:
+                        # A recorder process of its own (the broadcaster publishes every controller tick), then the
+                        # broadcaster; the estimator's exported interfaces exist once it is active, by takeover.
+                        names_path = Path(str(prefix) + "_contact_forces_names.json")
+                        names_path.write_text(json.dumps(config[broadcaster]["ros__parameters"]["interfaces"]))
+                        param_path = Path(str(prefix) + f"_{broadcaster}.yaml")
+                        param_path.write_text(yaml.safe_dump({broadcaster: config[broadcaster]}, sort_keys=False))
+                        recorder = subprocess.Popen(
+                            [sys.executable, str(Path(__file__).resolve().parent / "record_float64_values.py"),
+                             "--topic", f"/{broadcaster}/values", "--names-file", str(names_path),
+                             "--output", str(prefix) + "_contact_forces.csv"],
+                            stdout=open(str(prefix) + "_recorder.log", "w"), stderr=subprocess.STDOUT)
+                        spawner = subprocess.Popen(
+                            ["ros2", "run", "controller_manager", "spawner", broadcaster, "-c", "/controller_manager",
+                             "-p", str(param_path)], cwd=launch_cwd,
+                            stdout=open(str(prefix) + "_spawner.log", "w"), stderr=subprocess.STDOUT)
                     if onset_client is not None:
                         onset_future = onset_client.call_async(Trigger.Request())
                         result["model_error_onset_time"] = start
@@ -587,6 +631,23 @@ def main():
                 writer = csv.writer(file)
                 writer.writerow(["test_phase", *probe.solver_names])
                 writer.writerows(probe.solver_rows)
+        if spawner is not None:
+            try:
+                result["contact_force_spawner_exit"] = spawner.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                spawner.kill()
+                spawner.wait()
+                result["contact_force_spawner_exit"] = "TIMEOUT"
+        if recorder is not None:
+            recorder.send_signal(signal.SIGINT)
+            try:
+                recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                recorder.kill()
+                recorder.wait()
+            lines = Path(str(prefix) + "_recorder.log").read_text(errors="replace").strip().splitlines()
+            result["contact_force_recorder"] = lines[-1] if lines else None
+            result["contact_force_recorder_exit"] = recorder.returncode
         if process is not None and process.poll() is None:
             os.killpg(process.pid, signal.SIGINT)
             try:

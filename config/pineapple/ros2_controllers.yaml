@@ -11,6 +11,10 @@ controller_manager:
     humanoid_whole_body_inverse_dynamics_mpc_controller:
       type: legged_robot_mpc_controller/HumanoidWholeBodyInverseDynamicsMpcController
 
+    # Declared only; tests/wb_id_walk_test.py --record-contact-forces spawns it.
+    contact_force_broadcaster:
+      type: state_interfaces_broadcaster/StateInterfacesBroadcaster
+
 
 # Wheel-aware two-stage linear KF (floating_base_estimator:=humanoid_linear_kf), Upkie's setup: attitude from the IMU;
 # each tire measures the base velocity (tread material at rest) and height (lowest tire point on the plane z = 0).
@@ -65,6 +69,87 @@ humanoid_linear_kf:
     contact:
       source: scheduled
       footIndices: [0, 1]
+    # Contact force IMM (the estimator's docs/math/03_contact_force_imm.md): per wheel, the external force at the
+    # tire's lowest point and the swing / stance / collision probabilities, exported as contact_force.<side>.*.
+    # Estimation only, it drives nothing. The joint model is the MJCF's (pinappleV3 class defaults, all eight joints).
+    # Noises from the gauntlet trot against MuJoCo's contact wrench (docs/results/contact_force_imm.md), in place of
+    # the paper's Table I (the estimator's defaults): the momentum is nearly exact in simulation, the quasi-static force
+    # is off by ~10 N in contact and ~30 N on a swinging leg, and a swinging leg's quasi-static force crosses the cones
+    # at small magnitudes, so forces under 20 N count as no contact.
+    contactForce:
+      enabled: true
+      armature: [0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004]
+      viscousFriction: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02]
+      coulombFriction: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+      momentumMeasurementStdDev: 0.001  # [N m s]
+      momentumProcessNoise: 0.0001      # [(N m)^2 s], 0.3 N m per 1 ms tick
+      swingForceVariance: 900.0         # [N^2]
+      smallForceVariance: 100.0         # [N^2]
+      largeForceVariance: 10000.0       # [N^2]
+      minimumContactForce: 20.0         # [N]
+
+# Test-only (tests/wb_id_walk_test.py --record-contact-forces spawns it with this block as its parameter file): the
+# contact force IMM's estimate and the simulator's contact-wrench sensors of the same tick, one Float64Values message
+# per tick on /contact_force_broadcaster/values.
+contact_force_broadcaster:
+  ros__parameters:
+    interfaces:
+      - left_wheel_contact/force.x
+      - left_wheel_contact/force.y
+      - left_wheel_contact/force.z
+      - left_wheel_contact/torque.x
+      - left_wheel_contact/torque.y
+      - left_wheel_contact/torque.z
+      - left_wheel_contact/normal_force
+      - left_wheel_contact/contact
+      - right_wheel_contact/force.x
+      - right_wheel_contact/force.y
+      - right_wheel_contact/force.z
+      - right_wheel_contact/torque.x
+      - right_wheel_contact/torque.y
+      - right_wheel_contact/torque.z
+      - right_wheel_contact/normal_force
+      - right_wheel_contact/contact
+      - humanoid_linear_kf/valid
+      - humanoid_linear_kf/orientation.w
+      - humanoid_linear_kf/orientation.x
+      - humanoid_linear_kf/orientation.y
+      - humanoid_linear_kf/orientation.z
+      - humanoid_linear_kf/contact_force.valid
+      - humanoid_linear_kf/contact_force.left.force.x
+      - humanoid_linear_kf/contact_force.left.force.y
+      - humanoid_linear_kf/contact_force.left.force.z
+      - humanoid_linear_kf/contact_force.left.force_std.x
+      - humanoid_linear_kf/contact_force.left.force_std.y
+      - humanoid_linear_kf/contact_force.left.force_std.z
+      - humanoid_linear_kf/contact_force.left.pseudo_force.x
+      - humanoid_linear_kf/contact_force.left.pseudo_force.y
+      - humanoid_linear_kf/contact_force.left.pseudo_force.z
+      - humanoid_linear_kf/contact_force.left.contact_point.x
+      - humanoid_linear_kf/contact_force.left.contact_point.y
+      - humanoid_linear_kf/contact_force.left.contact_point.z
+      - humanoid_linear_kf/contact_force.left.probability.swing
+      - humanoid_linear_kf/contact_force.left.probability.stance
+      - humanoid_linear_kf/contact_force.left.probability.collision
+      - humanoid_linear_kf/contact_force.left.nis
+      - humanoid_linear_kf/contact_force.right.force.x
+      - humanoid_linear_kf/contact_force.right.force.y
+      - humanoid_linear_kf/contact_force.right.force.z
+      - humanoid_linear_kf/contact_force.right.force_std.x
+      - humanoid_linear_kf/contact_force.right.force_std.y
+      - humanoid_linear_kf/contact_force.right.force_std.z
+      - humanoid_linear_kf/contact_force.right.pseudo_force.x
+      - humanoid_linear_kf/contact_force.right.pseudo_force.y
+      - humanoid_linear_kf/contact_force.right.pseudo_force.z
+      - humanoid_linear_kf/contact_force.right.contact_point.x
+      - humanoid_linear_kf/contact_force.right.contact_point.y
+      - humanoid_linear_kf/contact_force.right.contact_point.z
+      - humanoid_linear_kf/contact_force.right.probability.swing
+      - humanoid_linear_kf/contact_force.right.probability.stance
+      - humanoid_linear_kf/contact_force.right.probability.collision
+      - humanoid_linear_kf/contact_force.right.nis
+      - humanoid_linear_kf/diagnostics.foot_stance.left
+      - humanoid_linear_kf/diagnostics.foot_stance.right
 
 
 # Pineapple wheel-legged robot: Upkie's WB-ID MPC with rolling-wheel contacts (docs/pineapple.md), plus a hip ab/ad
