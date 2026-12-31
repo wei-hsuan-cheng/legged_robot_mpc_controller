@@ -1179,9 +1179,9 @@ MuJoCo treats [joint friction loss as a bounded dry-friction constraint](https:/
 
 | Parameter | Current value | Origin and selection status |
 | --- | --- | --- |
-| `model.rotorReflectedInertia` | $0.005\ \mathrm{kg\,m^2}$ per actuator | Copied from MJCF; not swept for balance performance |
-| `model.jointFriction.fc` | $0.1\ \mathrm{Nm}$ per actuator | Matches MJCF dry-friction magnitude; not a wheel-ground coefficient |
-| `model.jointFriction.coulombEpsilon` | $\varepsilon=0.05\ \mathrm{rad/s}$ | Local differentiability/transition-width choice; no completed parameter sweep establishing an optimum is recorded |
+| URDF `<drivetrain>` `armature` | $0.005\ \mathrm{kg\,m^2}$ per actuator | Generated from the MJCF; not swept for balance performance |
+| URDF `<drivetrain>` `coulomb` | $0.1\ \mathrm{Nm}$ per actuator | Generated from the MJCF dry-friction magnitude; not a wheel-ground coefficient |
+| URDF `<drivetrain>` `coulomb_epsilon` | $\varepsilon=0.05\ \mathrm{rad/s}$ | Local differentiability/transition-width choice; no completed parameter sweep establishing an optimum is recorded |
 | Wheel `jointEffortPd.kd` | $0.05\ \mathrm{Nm\,s/rad}$ | Current light speed feedback; the proposed $0.3$ comparison remains unfinished |
 
 The handoff's motivation was zero-command creep of roughly $0.018\ \mathrm{m/s}$ before compensation, while planned wheel torques near $0.09\ \mathrm{Nm}$ were comparable to the simulator's friction magnitude.

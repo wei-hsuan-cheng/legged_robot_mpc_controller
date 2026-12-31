@@ -78,9 +78,7 @@ humanoid_linear_kf:
     # at small magnitudes, so forces under 20 N count as no contact.
     contactForce:
       enabled: true
-      armature: [0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004]
-      viscousFriction: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02]
-      coulombFriction: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+      # Drivetrain (armature, joint friction): each joint's URDF <drivetrain>, generated from the MJCF.
       momentumMeasurementStdDev: 0.001  # [N m s]
       momentumProcessNoise: 0.0001      # [(N m)^2 s], 0.3 N m per 1 ms tick
       swingForceVariance: 900.0         # [N^2]
@@ -251,11 +249,7 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
         contactGeometry:
           # Unused with wheelContact (no CoP rows); a nominal patch for the shared frame setup.
           rectangle: [0.01, -0.01, 0.01, -0.01]
-        # MJCF joint armature and frictionloss (the vendor pinappleV3 class defaults).
-        rotorReflectedInertia: [0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004, 0.004]
-        jointFriction:
-          coulombEpsilon: 0.05
-          fc: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+        # Drivetrain (armature, joint friction): each joint's URDF <drivetrain>, generated from the MJCF.
 
       mpc:
         solverType: sqp

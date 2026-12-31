@@ -152,26 +152,32 @@ humanoid_whole_body_inverse_dynamics_mpc_controller:
             the contact parent joint to the contact frame [x, y, z]", validation: {fixed_size<>: [3]}}
         rectangle: {type: double_array, default_value: [0.09, -0.09, 0.03, -0.03], description: "Contact rectangle
             in the contact frame [x_max, x_min, y_max, y_min]", validation: {fixed_size<>: [4]}}
-      rotorReflectedInertia: {type: double_array, default_value: [], description: "Reflected rotor inertia of each MPC
-          joint [kg m^2], in robot.jointNames order; added on the joint diagonal by Pinocchio's RNEA/CRBA. Empty =
-          none. Baked into the generated CppAD libraries: set codegen.recompileLibraries after changing it"}
-      # Friction of each MPC joint, in robot.jointNames order; an empty array = zero. Law:
+      # Drivetrain of the MPC joints: each joint's URDF <drivetrain> element (urdf_drivetrain), a joint without one has
+      # none. The parameters below only override it, in robot.jointNames order: an empty array = the URDF for every
+      # joint, an entry < 0 (vs: <= 0) = the URDF for that joint.
+      rotorReflectedInertia: {type: double_array, default_value: [], description: "Override of the URDF <drivetrain><armature
+          value>: Reflected rotor inertia of each MPC
+          joint [kg m^2], added on the joint diagonal by Pinocchio's RNEA/CRBA. Baked into the generated CppAD
+          libraries: set codegen.recompileLibraries after changing it (or the URDF). Empty = the URDF"}
+      # Joint friction law:
       #   tau_f = (fc + kc*|g|) * tanh(v/coulombEpsilon) + fv*v + as*exp(-(v/vs)^2) * tanh(v/coulombEpsilon)
       # The joint dynamics rows (and the inverse-dynamics fallback) add tau_f, so the planned motor torque overcomes it.
       jointFriction:
-        coulombEpsilon: {type: double, default_value: 0.01, description: "Coulomb friction width epsilon in fc *
-            tanh(v / epsilon) [rad/s]. The MPC sees the slope fc / epsilon at rest: a small value is harder to solve",
-            validation: {gt: [0.0]}}
-        fc: {type: double_array, default_value: [], description: "Zero-load Coulomb friction coefficient [Nm], e.g. the
-            MJCF frictionloss"}
-        fv: {type: double_array, default_value: [], description: "Viscous friction coefficient [Nm/(rad/s)], e.g. the
-            MJCF joint damping"}
-        kc: {type: double_array, default_value: [], description: "Load-dependent Coulomb coefficient (dimensionless).
-            Multiplies the gravity torque |g(q)| [Nm], without contact forces"}
-        as: {type: double_array, default_value: [], description: "Stribeck amplitude [Nm]: friction above fc at low
-            speed"}
-        vs: {type: double_array, default_value: [], description: "Stribeck velocity [rad/s], > 0: width of the Stribeck
-            term. Empty = 0.2"}
+        coulombEpsilon: {type: double, default_value: -1.0, description: "Override of the URDF <drivetrain><friction
+            coulomb_epsilon>, the Coulomb width epsilon in fc * tanh(v / epsilon) [rad/s], for every joint. <= 0: the
+            URDF value, which must be the same on every MPC joint (0.01 without <drivetrain>). The MPC sees the slope
+            fc / epsilon at rest: a small value is harder to solve"}
+        fc: {type: double_array, default_value: [], description: "Override of the URDF <drivetrain><friction coulomb>,
+            the zero-load Coulomb friction [Nm]. Empty = the URDF"}
+        fv: {type: double_array, default_value: [], description: "Override of the URDF <drivetrain><friction viscous>,
+            the viscous friction [Nm/(rad/s)]. Empty = the URDF"}
+        kc: {type: double_array, default_value: [], description: "Override of the URDF <drivetrain><friction
+            load_coulomb>, the load-dependent Coulomb coefficient (dimensionless) on the gravity torque |g(q)| [Nm],
+            without contact forces. Empty = the URDF"}
+        as: {type: double_array, default_value: [], description: "Override of the URDF <drivetrain><friction stribeck>,
+            the Stribeck amplitude [Nm]: friction above fc at low speed. Empty = the URDF"}
+        vs: {type: double_array, default_value: [], description: "Override of the URDF <drivetrain><friction
+            stribeck_velocity>, the Stribeck velocity [rad/s], > 0. Empty = the URDF (0.2 without <drivetrain>)"}
     solver:
       sqp:
         nThreads: {type: int, default_value: 4, description: "Number of solver threads", validation: {gt: [0]}}

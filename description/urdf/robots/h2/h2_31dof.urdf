@@ -49,6 +49,10 @@
     <child link="left_hip_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-2.4525975" upper="2.7754225" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_hip_roll_link">
     <inertial>
@@ -76,6 +80,10 @@
     <child link="left_hip_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-0.467441" upper="2.1688605" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_hip_yaw_link">
     <inertial>
@@ -103,6 +111,10 @@
     <child link="left_hip_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-2.827" upper="2.827" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_knee_link">
     <inertial>
@@ -130,6 +142,10 @@
     <child link="left_knee_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.08725" upper="2.53025" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_ankle_roll_link">
     <inertial>
@@ -151,6 +167,10 @@
     <child link="left_ankle_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-0.3490658503" upper="0.296705972783" effort="19" velocity="100.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_ankle_pitch_link">
     <inertial>
@@ -178,6 +198,10 @@
     <child link="left_ankle_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-1.13446401358" upper="0.61086523808" effort="66.88" velocity="28.61" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_hip_pitch_link">
     <inertial>
@@ -199,6 +223,10 @@
     <child link="right_hip_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-2.4525975" upper="2.7754225" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_hip_roll_link">
     <inertial>
@@ -226,6 +254,10 @@
     <child link="right_hip_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-2.1688605" upper="0.467441" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_hip_yaw_link">
     <inertial>
@@ -253,6 +285,10 @@
     <child link="right_hip_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-2.827" upper="2.827" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_knee_link">
     <inertial>
@@ -280,6 +316,10 @@
     <child link="right_knee_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.08725" upper="2.53025" effort="360" velocity="20" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_ankle_roll_link">
     <inertial>
@@ -301,6 +341,10 @@
     <child link="right_ankle_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-0.296705972783" upper="0.3490658503" effort="19" velocity="100.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_ankle_pitch_link">
     <inertial>
@@ -328,6 +372,10 @@
     <child link="right_ankle_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-1.13446401358" upper="0.61086523808" effort="66.88" velocity="28.61" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="waist_yaw_link">
     <inertial>
@@ -349,6 +397,10 @@
     <child link="waist_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-1.7453" upper="1.7453" effort="120" velocity="28.375" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="waist_roll_link">
     <inertial>
@@ -370,6 +422,10 @@
     <child link="waist_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-0.5236" upper="0.5236" effort="180" velocity="28.375" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="torso_link">
     <inertial>
@@ -397,6 +453,10 @@
     <child link="torso_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.43633" upper="0.5236" effort="180" velocity="28.375" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="head_pitch_link">
     <inertial>
@@ -418,6 +478,10 @@
     <child link="head_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.5236" upper="0.83775" effort="50" velocity="10" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="head_yaw_link">
     <inertial>
@@ -445,6 +509,10 @@
     <child link="head_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-1.7453" upper="1.7453" effort="50" velocity="10" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="camera" />
   <joint name="camera" type="fixed">
@@ -490,6 +558,10 @@
     <child link="left_shoulder_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-2.618" upper="1.833" effort="130" velocity="21.9" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_shoulder_roll_link">
     <inertial>
@@ -517,6 +589,10 @@
     <child link="left_shoulder_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-0.517" upper="2.494" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_shoulder_yaw_link">
     <inertial>
@@ -544,6 +620,10 @@
     <child link="left_shoulder_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-2.618" upper="2.618" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_elbow_link">
     <inertial>
@@ -571,6 +651,10 @@
     <child link="left_elbow_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.986" upper="3.071" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_wrist_roll_link">
     <inertial>
@@ -592,6 +676,10 @@
     <child link="left_wrist_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-2.618" upper="2.618" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_wrist_pitch_link">
     <inertial>
@@ -613,6 +701,10 @@
     <child link="left_wrist_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.576" upper="0.576" effort="10" velocity="37.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_wrist_yaw_link">
     <inertial>
@@ -640,6 +732,10 @@
     <child link="left_wrist_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-1.22" upper="1.22" effort="10" velocity="37.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="left_hand_link">
     <inertial>
@@ -692,6 +788,10 @@
     <child link="right_shoulder_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-2.618" upper="1.833" effort="130" velocity="21.9" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_shoulder_roll_link">
     <inertial>
@@ -719,6 +819,10 @@
     <child link="right_shoulder_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-2.494" upper="0.517" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_shoulder_yaw_link">
     <inertial>
@@ -746,6 +850,10 @@
     <child link="right_shoulder_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-2.618" upper="2.618" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_elbow_link">
     <inertial>
@@ -773,6 +881,10 @@
     <child link="right_elbow_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.986" upper="3.071" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_wrist_roll_link">
     <inertial>
@@ -794,6 +906,10 @@
     <child link="right_wrist_roll_link" />
     <axis xyz="1 0 0" />
     <limit lower="-2.618" upper="2.618" effort="60" velocity="18.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_wrist_pitch_link">
     <inertial>
@@ -815,6 +931,10 @@
     <child link="right_wrist_pitch_link" />
     <axis xyz="0 1 0" />
     <limit lower="-0.576" upper="0.576" effort="10" velocity="37.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_wrist_yaw_link">
     <inertial>
@@ -842,6 +962,10 @@
     <child link="right_wrist_yaw_link" />
     <axis xyz="0 0 1" />
     <limit lower="-1.22" upper="1.22" effort="10" velocity="37.7" />
+    <drivetrain>
+      <armature value="0.01"/>
+      <friction coulomb="0.2" viscous="0.05" coulomb_epsilon="0.05"/>
+    </drivetrain>
   </joint>
   <link name="right_hand_link">
     <inertial>

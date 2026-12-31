@@ -12,6 +12,7 @@ The 31-DoF H2 description comes from Unitree's official repositories, not H1-2, 
 ## Local Integration Changes
 
 The URDF retains the official joint limits, masses, inertias and physical joint axes, with package-relative mesh URIs and added massless heel/toe estimator frames.
+Each actuated joint also has a `<drivetrain>` element ([urdf_drivetrain](https://github.com/wei-hsuan-cheng/urdf_drivetrain)) with the MJCF joint defaults: armature 0.01 kg m², friction loss 0.2 N m as Coulomb and damping 0.05 N m s as viscous friction, with a 0.05 rad/s Coulomb transition width for the MPC.
 The ankle-pitch frames are translated along their own pitch axes by +0.0365 m on the left and -0.0365 m on the right, with opposite translations applied to their inertial and geometry origins in both formats; this is a coordinate reframe, not a geometry or joint-axis change.
 It lets the existing symmetric MPC contact-frame translation represent both soles without a new controller abstraction.
 The contact frame is `[0.035, 0, -0.058]` relative to each reframed ankle-pitch joint; the final leg joint is pitch, unlike G1's roll joint.

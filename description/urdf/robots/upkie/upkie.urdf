@@ -243,6 +243,10 @@
     <child link="left_femur" />
     <axis xyz="0 0 1" />
     <limit effort="16" velocity="28.8" lower="-3.05433" upper="3.05433" />
+    <drivetrain>
+      <armature value="0.005" />
+      <friction coulomb="0.1" viscous="0" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="left_tibia">
     <inertial>
@@ -344,6 +348,10 @@
     <child link="left_tibia" />
     <axis xyz="0 0 1" />
     <limit effort="16" velocity="28.8" lower="-2.70526034" upper="2.70526034" />
+    <drivetrain>
+      <armature value="0.005" />
+      <friction coulomb="0.1" viscous="0" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="left_wheel_link">
     <inertial>
@@ -391,6 +399,10 @@
     <child link="left_wheel_link" />
     <axis xyz="0 0 1" />
     <limit effort="1.7" velocity="111" lower="-10000" upper="10000" />
+    <drivetrain>
+      <armature value="0.005" />
+      <friction coulomb="0.1" viscous="0" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="right_femur">
     <inertial>
@@ -474,6 +486,10 @@
     <child link="right_femur" />
     <axis xyz="0 0 1" />
     <limit effort="16" velocity="28.8" lower="-3.05433" upper="3.05433" />
+    <drivetrain>
+      <armature value="0.005" />
+      <friction coulomb="0.1" viscous="0" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="right_tibia">
     <inertial>
@@ -575,6 +591,10 @@
     <child link="right_tibia" />
     <axis xyz="0 0 1" />
     <limit effort="16" velocity="28.8" lower="-2.70526034" upper="2.70526034" />
+    <drivetrain>
+      <armature value="0.005" />
+      <friction coulomb="0.1" viscous="0" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="right_wheel_link">
     <inertial>
@@ -622,6 +642,10 @@
     <child link="right_wheel_link" />
     <axis xyz="0 0 1" />
     <limit effort="1.7" velocity="111" lower="-10000" upper="10000" />
+    <drivetrain>
+      <armature value="0.005" />
+      <friction coulomb="0.1" viscous="0" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="imu" />
   <joint name="imu_joint" type="fixed">

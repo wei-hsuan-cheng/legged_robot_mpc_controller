@@ -19,6 +19,12 @@ repositories:
       url: https://github.com/wei-hsuan-cheng/plane_segmentation_ros2.git
       version: main
     
+    # URDF <drivetrain> parser: joint armature and friction
+    legged_robot_mpc_controller_dependencies/urdf_drivetrain:
+      type: git
+      url: https://github.com/wei-hsuan-cheng/urdf_drivetrain.git
+      version: main
+
     # state estimation
     legged_robot_mpc_controller_dependencies/legged_robot_state_estimator:
       type: git

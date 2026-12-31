@@ -177,6 +177,10 @@
     <child link="hip_thigh_conn_r" />
     <axis xyz="1 0 0" />
     <limit effort="27" velocity="5.5" lower="-1.0472" upper="0.6108" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="thigh_r">
     <inertial>
@@ -215,6 +219,10 @@
     <child link="thigh_r" />
     <axis xyz="0 1 0" />
     <limit effort="27" velocity="5.5" lower="0" upper="1.74533" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="calf_r">
     <inertial>
@@ -253,6 +261,10 @@
     <child link="calf_r" />
     <axis xyz="0 1 0" />
     <limit effort="40" velocity="6.28" lower="-3.229" upper="0" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="wheel_r">
     <inertial>
@@ -291,6 +303,10 @@
     <child link="wheel_r" />
     <axis xyz="0 1 0" />
     <limit effort="11" velocity="60" lower="-10000" upper="10000" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="hip_thigh_conn_l">
     <inertial>
@@ -314,6 +330,10 @@
     <child link="hip_thigh_conn_l" />
     <axis xyz="1 0 0" />
     <limit effort="27" velocity="5.5" lower="-0.6108" upper="1.0472" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="thigh_l">
     <inertial>
@@ -352,6 +372,10 @@
     <child link="thigh_l" />
     <axis xyz="0 1 0" />
     <limit effort="27" velocity="5.5" lower="0" upper="1.74533" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="calf_l">
     <inertial>
@@ -390,6 +414,10 @@
     <child link="calf_l" />
     <axis xyz="0 1 0" />
     <limit effort="40" velocity="6.28" lower="-3.229" upper="0" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="wheel_l">
     <inertial>
@@ -428,6 +456,10 @@
     <child link="wheel_l" />
     <axis xyz="0 1 0" />
     <limit effort="11" velocity="60" lower="-10000" upper="10000" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="arm_base">
     <inertial>
@@ -451,6 +483,10 @@
     <child link="arm_base" />
     <axis xyz="0 0 1" />
     <limit effort="27" velocity="10" lower="-1.5708" upper="1.5708" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="upper_arm">
     <inertial>
@@ -498,6 +534,10 @@
     <child link="upper_arm" />
     <axis xyz="0 1 0" />
     <limit effort="27" velocity="10" lower="0" upper="3.1416" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="fore_arm">
     <inertial>
@@ -545,6 +585,10 @@
     <child link="fore_arm" />
     <axis xyz="0 1 0" />
     <limit effort="27" velocity="10" lower="-3.1416" upper="0" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="5dof">
     <inertial>
@@ -583,6 +627,10 @@
     <child link="5dof" />
     <axis xyz="0 1 0" />
     <limit effort="7" velocity="10" lower="-1.5708" upper="1.7453" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="6dof">
     <inertial>
@@ -621,6 +669,10 @@
     <child link="6dof" />
     <axis xyz="0 0 1" />
     <limit effort="7" velocity="10" lower="-1.5708" upper="1.5708" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="gripper_case_link">
     <inertial>
@@ -650,6 +702,10 @@
     <child link="gripper_case_link" />
     <axis xyz="1 0 0" />
     <limit effort="7" velocity="10" lower="-1.5708" upper="1.5708" />
+    <drivetrain>
+      <armature value="0.004" />
+      <friction coulomb="0.1" viscous="0.02" coulomb_epsilon="0.05" />
+    </drivetrain>
   </joint>
   <link name="gripper_left_link">
     <inertial>

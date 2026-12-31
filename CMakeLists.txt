@@ -36,6 +36,7 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   tf2_ros
   tf2_geometry_msgs
   urdf
+  urdf_drivetrain
   visualization_msgs
 )
 
@@ -80,7 +81,7 @@ ament_target_dependencies(legged_robot_humanoid_common_core PUBLIC
   rclcpp
   urdf
 )
-target_link_libraries(legged_robot_humanoid_common_core PUBLIC Eigen3::Eigen ${Boost_LIBRARIES})
+target_link_libraries(legged_robot_humanoid_common_core PUBLIC Eigen3::Eigen ${Boost_LIBRARIES} urdf_drivetrain::urdf_drivetrain)
 target_compile_definitions(legged_robot_humanoid_common_core PUBLIC BOOST_MPL_LIMIT_LIST_SIZE=30)
 
 # Whole-body inverse-dynamics MPC core.

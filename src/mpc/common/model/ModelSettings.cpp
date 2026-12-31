@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <unordered_set>
 
 #include <ocs2_pinocchio_interface/PinocchioInterface.h>
+#include <urdf_drivetrain/drivetrain.hpp>
 
 #include "legged_robot_mpc_controller/mpc/common/model/createPinocchioModel.h"
 
@@ -172,20 +173,42 @@ ModelSettings::ModelSettings(const Params& params, const std::string& urdfFile, 
     j_r_elbow_y_index = this->jointIndexMap.at(j_r_elbow_y_name);
   }
 
-  this->rotorReflectedInertia = params.rotorReflectedInertia;
-  if (!rotorReflectedInertia.empty() && rotorReflectedInertia.size() != mpc_joint_dim) {
-    throw std::invalid_argument("[ModelSettings] rotorReflectedInertia needs one entry per MPC joint (" + std::to_string(mpc_joint_dim) +
-                                "), got " + std::to_string(rotorReflectedInertia.size()));
-  }
-  for (const scalar_t inertia : rotorReflectedInertia) {
-    if (!std::isfinite(inertia) || inertia < 0.0) {
-      throw std::invalid_argument("[ModelSettings] rotorReflectedInertia entries must be finite and non-negative");
+  // Drivetrain of the MPC joints: the URDF <drivetrain> of each joint (none for a joint without one); the
+  // parameters only override it (an empty array = every joint from the URDF, an entry < 0 = that joint).
+  {
+    using urdf_drivetrain::Field;
+    const auto drivetrain = urdf_drivetrain::parseFile(urdfFile);
+    const auto& joints = this->mpcModelJointNames;
+    const auto resolve = [&](Field field, const std::vector<scalar_t>& overrides, const std::string& what) {
+      try {
+        return urdf_drivetrain::resolve(drivetrain, joints, field, overrides);
+      } catch (const std::invalid_argument& e) {
+        throw std::invalid_argument("[ModelSettings] " + what + ": " + e.what());
+      }
+    };
+    this->rotorReflectedInertia = resolve(Field::Armature, params.rotorReflectedInertia, "rotorReflectedInertia");
+    const auto& friction = params.jointFriction;
+    scalar_t epsilon = 0.0;
+    try {
+      epsilon = urdf_drivetrain::uniform(urdf_drivetrain::resolveAll(drivetrain, joints, Field::CoulombEpsilon, friction.coulombEpsilon),
+                                         joints, Field::CoulombEpsilon);
+    } catch (const std::invalid_argument& e) {
+      throw std::invalid_argument(std::string("[ModelSettings] jointFriction.coulombEpsilon: ") + e.what());
+    }
+    this->jointFriction = JointFriction::create(
+        mpc_joint_dim, resolve(Field::Coulomb, friction.fc, "jointFriction.fc"), resolve(Field::Viscous, friction.fv, "jointFriction.fv"),
+        resolve(Field::LoadCoulomb, friction.kc, "jointFriction.kc"), resolve(Field::Stribeck, friction.as, "jointFriction.as"),
+        resolve(Field::StribeckVelocity, friction.vs, "jointFriction.vs"), epsilon);
+    if (verbose) {
+      for (size_t i = 0; i < joints.size(); ++i) {
+        const auto k = static_cast<Eigen::Index>(i);
+        std::cerr << "[ModelSettings] " << joints[i] << " drivetrain: armature " << this->rotorReflectedInertia[i] << ", fc " << jointFriction.fc(k)
+                  << ", fv " << jointFriction.fv(k) << ", kc " << jointFriction.kc(k) << ", as " << jointFriction.as(k) << ", vs "
+                  << jointFriction.vs(k) << ", coulomb_epsilon " << epsilon << (drivetrain.count(joints[i]) ? "" : " (no URDF <drivetrain>)")
+                  << std::endl;
+      }
     }
   }
-
-  const auto& friction = params.jointFriction;
-  this->jointFriction = JointFriction::create(mpc_joint_dim, friction.fc, friction.fv, friction.kc, friction.as, friction.vs,
-                                              friction.coulombEpsilon);
 
   if (verbose) {
     std::cerr << " #### =============================================================================" << std::endl;

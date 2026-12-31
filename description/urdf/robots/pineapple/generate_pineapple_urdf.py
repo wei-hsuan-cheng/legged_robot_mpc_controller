@@ -15,8 +15,8 @@ two gripper fingers are unactuated slide joints in the MJCF; they are fixed here
 gripper case). The six arm joints stay revolute: the controller locks them (ocs2.model.fixedJointNames) and holds
 them at zero, the stowed pose. The arm-free pineapple omits those links and joints entirely.
 
-Joint armature, damping and friction loss are MuJoCo joint properties with no URDF field; the MPC takes the armature
-from ocs2.model.rotorReflectedInertia and smoothed friction from ocs2.model.jointFriction.
+Joint armature, damping and friction loss are MuJoCo joint properties with no URDF field of their own; each joint
+gets a <drivetrain> element with them (urdf_drivetrain), which the MPC and the estimators read.
 """
 
 import argparse
@@ -155,6 +155,43 @@ def load_mjcf(path):
     return root
 
 
+# The URDF <drivetrain> of each joint (urdf_drivetrain), from its MJCF joint: armature, frictionloss as the Coulomb
+# friction and damping as the viscous friction. MuJoCo applies frictionloss as a hard sign; the MPC's smooth law
+# fc tanh(v / coulomb_epsilon) needs a width, this one.
+COULOMB_EPSILON = 0.05  # [rad/s]
+
+
+def joint_defaults(root):
+    """MJCF default class -> the <joint> attributes it sets, with those of its parent classes (MuJoCo's inheritance)."""
+    classes = {}
+
+    def walk(default, inherited):
+        own = dict(inherited)
+        if default.find("joint") is not None:
+            own.update(default.find("joint").attrib)
+        classes[default.get("class", "main")] = own
+        for child in default.findall("default"):
+            walk(child, own)
+
+    for default in root.findall("default"):
+        walk(default, {})
+    return classes
+
+
+def add_drivetrain(joint, mj_joint, body_class, classes):
+    """The <drivetrain> of a URDF joint from its MJCF joint: the attribute, else its default class (the joint's own,
+    else the nearest childclass), else MuJoCo's default 0."""
+    defaults = classes.get(mj_joint.get("class", body_class), {})
+
+    def value(attr):
+        return float(mj_joint.get(attr, defaults.get(attr, 0.0)))
+
+    drivetrain = ET.SubElement(joint, "drivetrain")
+    ET.SubElement(drivetrain, "armature", value=f"{value('armature'):g}")
+    ET.SubElement(drivetrain, "friction", coulomb=f"{value('frictionloss'):g}", viscous=f"{value('damping'):g}",
+                  coulomb_epsilon=f"{COULOMB_EPSILON:g}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--robot", choices=("pineapple", "pineapple_manipulator"), default="pineapple")
@@ -163,6 +200,7 @@ def main():
     source = os.path.join(DESCRIPTION, "mujoco", "robots", args.robot, args.robot + ".xml")
     output = args.output or os.path.join(DESCRIPTION, "urdf", "robots", args.robot, args.robot + ".urdf")
     root = load_mjcf(source)
+    joint_classes = joint_defaults(root)
     materials = {m.get("name"): m.get("rgba") for m in root.iter("material") if m.get("rgba")}
     prisms = {m.get("name"): prism_size(m.get("vertex")) for m in root.iter("mesh") if m.get("vertex")}
     files = {m.get("name"): m.get("file") for m in root.iter("mesh") if m.get("file") and m.get("name")}
@@ -182,8 +220,9 @@ def main():
         add_inertial(link, body.find("inertial"))
         add_geoms(link, body, materials, prisms, files)
 
-    def recurse(parent_body):
+    def recurse(parent_body, parent_class):
         for body in parent_body.findall("body"):
+            body_class = body.get("childclass", parent_class)
             add_link(body)
             joints = body.findall("joint")
             if not joints:
@@ -191,7 +230,7 @@ def main():
                 origin(joint, floats(body.get("pos", "0 0 0"), 3), floats(body.get("quat", "1 0 0 0"), 4))
                 ET.SubElement(joint, "parent", link=parent_body.get("name"))
                 ET.SubElement(joint, "child", link=body.get("name"))
-                recurse(body)
+                recurse(body, body_class)
                 continue
             assert len(joints) == 1, body.get("name")
             mj_joint = joints[0]
@@ -212,10 +251,11 @@ def main():
                     lower, upper = floats(mj_joint.get("range"), 2)
                 ET.SubElement(joint, "limit", effort=f"{effort[name]:g}", velocity=f"{VELOCITY[kind]:g}",
                               lower=f"{lower:.9g}", upper=f"{upper:.9g}")
-            recurse(body)
+                add_drivetrain(joint, mj_joint, body_class, joint_classes)
+            recurse(body, body_class)
 
     add_link(base)
-    recurse(base)
+    recurse(base, base.get("childclass", "main"))
 
     # IMU frame at the MJCF imu site.
     imu = base.find("site[@name='imu']")
